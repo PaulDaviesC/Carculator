@@ -20,7 +20,7 @@ The current implementation step is a bounded feasibility spike. Do not build the
 | Gate | Required evidence and stop condition | Current status |
 | --- | --- | --- |
 | F1: access and policy | Record the intended phone/OS, Gemini version and locale, Play app/account access, preview admission, account permissions, and terms acceptance. Verify that Google's restrictions on financial details permit this expense-prefill use case. If the policy does not permit its inputs, stop; user approval does not override platform rules. | Unverified; no external expense-function calls authorized. |
-| F2: build compatibility | Produce a tested, pinned SDK/AGP/Gradle/JDK/Kotlin/KSP/Room/test-runner matrix that builds the generated AppFunction while retaining minimum API 26 and a private editor. Confirm generated components do not break Android 15 installation or startup. | Partial: local builds/tests pass; lint fails in unchanged menus; physical-device checks not run. |
+| F2: build compatibility | Produce a tested, pinned SDK/AGP/Gradle/JDK/Kotlin/KSP/Room/test-runner matrix that builds the generated AppFunction while retaining minimum API 26 and a private editor. Confirm generated components do not break Android 15 installation or startup. | Partial: local build, test and lint checks pass; physical-device checks not run. |
 | F3: real Gemini handoff | On the intended Android 16+ phone, demonstrate Gemini discovering a synthetic prepare-only function and opening its explicit immutable `PendingIntent` into a private form with Carculator's process not running and with Carculator backgrounded. Record the applicable sender/creator background-activity-launch opt-ins or documented platform exemption; a foreground-only demonstration does not pass. Do not bypass restrictions by exporting the editor or granting broad background privileges. Record any Gemini handoff confirmation; it does not replace the form's Save. Direct Kotlin, adb and sample-agent calls are not this evidence. | Not run; blocked. |
 | F4: deployable single-action scope | Verify that Connected Apps category requirements, at least three capability descriptions, three example prompts, privacy policy, terms and store listing can honestly represent the add-expense-only scope. Obtain the required preview/version approval; do not invent additional actions or claim publication. | Unknown; blocked. |
 
@@ -54,6 +54,7 @@ Compatibility findings:
 - Android 16 Robolectric execution requires Java 21, although the build runs on Java 17. The test JVM also needs `--add-exports=java.base/jdk.internal.access=ALL-UNNAMED`; this is a host-test option, not an Android permission.
 - The official AppFunctions testing dependency selects Robolectric 4.17-beta-3. Pin that effective version explicitly rather than claiming that a lower requested version was tested.
 - Disable the service component below API 36 with a boolean resource override; keep the AppFunction disabled by default. Limit `tools:targetApi="36"` to that service declaration. The local helper enables the component/function only in its simulated test environment.
+- Lint initially reports three `AppCompatResource` errors at `app/src/main/res/menu/menu_car_detail.xml:6,10` and `app/src/main/res/menu/menu_main.xml:6`. In the temporary copy only, add the AppCompat `res-auto` namespace and replace `android:showAsAction` with `app:showAsAction`. The final unit tests, lint and packaging checks pass with these corrections; production resources remain unchanged.
 
 Observed results:
 
@@ -64,12 +65,12 @@ Observed results:
 | Generated-dispatch fixture case | Passed on simulated API 36 with the official `AppFunctionTestRule`: omitted label, distinct tokens, immutable/one-shot flags, explicit private destination, and a platform response Parcelable round trip. This is not Binder, Gemini or background-launch proof. |
 | `:app:assembleDebug`, `:app:bundleRelease`, `:app:assembleDebugAndroidTest` | Passed in the isolated copy; no instrumentation test ran on a device. |
 | Bundle inspection and `bundletool validate` | Passed: minimum API 26, target API 36, non-exported editor, binding-protected service and generated AppFunctions metadata. The bundle was not submitted or published. |
-| `:app:lintDebug` | Failed: three `AppCompatResource` errors in unchanged `app/src/main/res/menu/menu_car_detail.xml:6,10` and `app/src/main/res/menu/menu_main.xml:6`; 161 warnings. The combined lint/build command returns 1 even though its independent packaging tasks pass with `--continue`. |
+| `:app:lintDebug` | Passed: zero errors and 161 warnings after the isolated menu corrections. The final combined lint/build command passes without `--continue`; earlier failure logs remain in the evidence. |
 | Physical installation, manual UI, existing-install upgrade, real Gemini cold/background handoff and Google approvals | Not run; unavailable device/account/preview evidence cannot be replaced by assumptions. |
 
 The original 34 application Kotlin files, including database version 3 and its entity definitions, remain byte-identical in the temporary copy. Room schema export is not configured, and an existing-install database upgrade was not exercised. Existing compiler warnings remain for `fallbackToDestructiveMigration()` and type inference in category seeding; no unrelated source fixes were made.
 
-The derived logs, JUnit XML, lint report, generated metadata and inspected bundle manifest are attached as `assistant-feasibility-evidence.zip` to the [feasibility run](https://platform.warp.dev/tA1X9i7PqCzQWqbQOhLkV8/runs/01a25401-6756-778c-bb04-3abd3cfff36d). Archive SHA-256: `36c8e4cbf5a1e17e0744ca3cc4ee6a8905cbe23eded38062006fcb79f9f944d9`. This evidence establishes partial F2 feasibility only; it does not make the proposal implementation-ready.
+The derived logs, final JUnit XML, lint report, generated metadata and inspected bundle manifest are attached as `assistant-feasibility-evidence-menu-compat.zip` to the [feasibility run](https://platform.warp.dev/tA1X9i7PqCzQWqbQOhLkV8/runs/01a25401-6756-778c-bb04-3abd3cfff36d). Archive SHA-256: `abc3cca23a9b56f06a222ce9f2defc0525d74266607830e6795ad933c5d1c596`. This evidence establishes partial F2 feasibility only; it does not make the proposal implementation-ready.
 
 ## Product behavior
 
