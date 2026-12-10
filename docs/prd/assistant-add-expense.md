@@ -1,183 +1,145 @@
-# Assistant expense entry
+# In-app voice expense entry
 
-## Summary
+## Summary and approval status
 
-Let a user ask a system assistant to prepare one expense for an existing car. Open an editable Carculator form and write the expense only after the user taps **Save**. Evaluate Gemini AppFunctions on Android 16+; do not present discontinued mobile Google Assistant as a supported Android 15 baseline.
+Add a microphone action inside Carculator. The user opens the app, taps the action, speaks one expense, reviews an editable form, and taps **Save**. Use Android speech recognition for transcription and local deterministic parsing for expense fields. Support the requester's OnePlus CE3 Lite on Android 15 without AppFunctions or a Gemini connection.
 
-Status: bounded feasibility investigation approved; local results are recorded below. The requester approved proposal revision `60ae14e` and then delegated reasonable assumptions. Production expense integration, account enrollment, Connected Apps terms acceptance and publication remain unauthorized.
-
-## Compatibility and feasibility gates
-
-Facts checked on 8 December 2026:
-
-- Google began removing mobile Assistant access on 3 September 2026. Its current help says users can no longer switch back on phones or tablets. Legacy App Actions documentation does not establish a currently supported Android 15 route.
-- AppFunctions is an experimental preview available on Android 16+. Gemini integration requires Connected Apps developer-preview access, a linked Play app, and Google registration/testing/publication.
-- The current AppFunctions guide requires compile SDK 37+ and AGP 9.1+. Play phone-app submissions require target API 36+; the extension deadline of 1 November 2026 has passed. The current app compiles and targets API 34.
-- Raising `targetSdk` does not raise `minSdk`. Keep manual entry on the existing minimum API 26, including Android 15. Assistant support on Android 15 remains unmet, not silently replaced by manual entry.
-
-The current implementation step is a bounded feasibility spike. Do not build the production expense integration until all gates below have recorded evidence. Use synthetic fixtures, not personal expense data, for the spike.
-
-| Gate | Required evidence and stop condition | Current status |
-| --- | --- | --- |
-| F1: access and policy | Record the intended phone/OS, Gemini version and locale, Play app/account access, preview admission, account permissions, and terms acceptance. Verify that Google's restrictions on financial details permit this expense-prefill use case. If the policy does not permit its inputs, stop; user approval does not override platform rules. | Unverified; no external expense-function calls authorized. |
-| F2: build compatibility | Produce a tested, pinned SDK/AGP/Gradle/JDK/Kotlin/KSP/Room/test-runner matrix that builds the generated AppFunction while retaining minimum API 26 and a private editor. Confirm generated components do not break Android 15 installation or startup. | Partial: local build, test and lint checks pass; physical-device checks not run. |
-| F3: real Gemini handoff | On the intended Android 16+ phone, demonstrate Gemini discovering a synthetic prepare-only function and opening its explicit immutable `PendingIntent` into a private form with Carculator's process not running and with Carculator backgrounded. Record the applicable sender/creator background-activity-launch opt-ins or documented platform exemption; a foreground-only demonstration does not pass. Do not bypass restrictions by exporting the editor or granting broad background privileges. Record any Gemini handoff confirmation; it does not replace the form's Save. Direct Kotlin, adb and sample-agent calls are not this evidence. | Not run; blocked. |
-| F4: deployable single-action scope | Verify that Connected Apps category requirements, at least three capability descriptions, three example prompts, privacy policy, terms and store listing can honestly represent the add-expense-only scope. Obtain the required preview/version approval; do not invent additional actions or claim publication. | Unknown; blocked. |
-
-If a gate fails or its prerequisites are unavailable, stop the affected external or device step and report the blocker. Under the requester's later delegation, independent local F2 checks can proceed without assuming that F1, F3 or F4 passed. Do not substitute in-app capture, legacy Assistant, a new backend, or a higher minimum app OS. Obtain approval of an implementation-ready revision before production integration. Release remains blocked until real Gemini acceptance and Google publication also pass.
-
-### Local feasibility results — 8 December 2026
-
-The local spike ran against a temporary copy of `60ae14e`, not the production source tree. The fixture exposes a disabled-by-default, nonfinancial `prepareReview(label: String?)` function. It returns a fresh explicit immutable one-shot token targeting the existing private editor; it does not implement or exercise expense prefill, Save, Gemini discovery or real activity handoff. No fixture code, dependency migration or generated binaries are included in this PR.
-
-Tested local matrix:
-
-| Component | Exact version or setting |
-| --- | --- |
-| Compile / target / minimum SDK | Platform 37.0 revision 2 / API 36 / API 26 |
-| SDK build tools / platform tools | 36.0.0 / 37.0.3 |
-| AGP / Gradle | 9.1.1 / 9.3.1 |
-| Build JDK | Temurin 17.0.21.1+2 |
-| Unit-test JDK | Temurin 21.0.13.1+2 |
-| Built-in Kotlin / KSP | 2.2.20 / 2.3.15 |
-| Room runtime, compiler and testing | 2.8.4 |
-| AppFunctions runtime, compiler and testing | 1.0.0-rc01 |
-| Robolectric / JUnit | 4.17-beta-3 / 4.13.2 |
-| Coroutines Android and test | 1.9.0 |
-| AndroidX Test core / extension JUnit / Espresso | 1.6.1 / 1.2.1 / 3.6.1 |
-| Bundle inspection | bundletool 1.18.2 |
-
-Compatibility findings:
-
-- Room 2.6.1 fails KSP processing in this matrix with `unexpected jvm signature V`. Changing the Room runtime/compiler/testing set to 2.8.4 makes compilation pass.
-- Use built-in Kotlin instead of applying `org.jetbrains.kotlin.android`, remove `android.kotlinOptions`, and pin the Kotlin BOM to 2.2.20.
-- Android 16 Robolectric execution requires Java 21, although the build runs on Java 17. The test JVM also needs `--add-exports=java.base/jdk.internal.access=ALL-UNNAMED`; this is a host-test option, not an Android permission.
-- The official AppFunctions testing dependency selects Robolectric 4.17-beta-3. Pin that effective version explicitly rather than claiming that a lower requested version was tested.
-- Disable the service component below API 36 with a boolean resource override; keep the AppFunction disabled by default. Limit `tools:targetApi="36"` to that service declaration. The local helper enables the component/function only in its simulated test environment.
-- Lint initially reports three `AppCompatResource` errors at `app/src/main/res/menu/menu_car_detail.xml:6,10` and `app/src/main/res/menu/menu_main.xml:6`. In the temporary copy only, add the AppCompat `res-auto` namespace and replace `android:showAsAction` with `app:showAsAction`. The final unit tests, lint and packaging checks pass with these corrections; production resources remain unchanged.
-
-Observed results:
-
-| Check | Result |
-| --- | --- |
-| `:app:testDebugUnitTest` | Passed: 103 tests, zero failures/errors/skips, including the 100 existing tests and three fixture cases. |
-| Older-OS fixture cases | Passed in Robolectric on APIs 26 and 35: application initialization, private editor, disabled service, binding permission and SDK metadata. These are not physical installation or UI tests. |
-| Generated-dispatch fixture case | Passed on simulated API 36 with the official `AppFunctionTestRule`: omitted label, distinct tokens, immutable/one-shot flags, explicit private destination, and a platform response Parcelable round trip. This is not Binder, Gemini or background-launch proof. |
-| `:app:assembleDebug`, `:app:bundleRelease`, `:app:assembleDebugAndroidTest` | Passed in the isolated copy; no instrumentation test ran on a device. |
-| Bundle inspection and `bundletool validate` | Passed: minimum API 26, target API 36, non-exported editor, binding-protected service and generated AppFunctions metadata. The bundle was not submitted or published. |
-| `:app:lintDebug` | Passed: zero errors and 161 warnings after the isolated menu corrections. The final combined lint/build command passes without `--continue`; earlier failure logs remain in the evidence. |
-| Physical installation, manual UI, existing-install upgrade, real Gemini cold/background handoff and Google approvals | Not run; unavailable device/account/preview evidence cannot be replaced by assumptions. |
-
-The original 34 application Kotlin files, including database version 3 and its entity definitions, remain byte-identical in the temporary copy. Room schema export is not configured, and an existing-install database upgrade was not exercised. Existing compiler warnings remain for `fallbackToDestructiveMigration()` and type inference in category seeding; no unrelated source fixes were made.
-
-The derived logs, final JUnit XML, lint report, generated metadata and inspected bundle manifest are attached as `assistant-feasibility-evidence-menu-compat.zip` to the [feasibility run](https://platform.warp.dev/tA1X9i7PqCzQWqbQOhLkV8/runs/01a25401-6756-778c-bb04-3abd3cfff36d). Archive SHA-256: `abc3cca23a9b56f06a222ce9f2defc0525d74266607830e6795ad933c5d1c596`. This evidence establishes partial F2 feasibility only; it does not make the proposal implementation-ready.
+**Status: revised proposal; implementation is not approved.** On 10 December 2026, the requester chose **"Add a microphone inside Carculator"** after pausing the Android 16+ approach. This replaces the earlier assistant-originated entry requirement. Keep this document on the existing PR and branch, run the requested independent maker–checker review, and seek approval of the revised document before implementation. Earlier approvals and test results do not approve or verify this design.
 
 ## Product behavior
 
-1. Subject to the feasibility gates and subsequent production authorization, support the assistant flow on eligible Android 16+ phones with Gemini connected to Carculator. Keep existing manual entry on API 26+ and verify Android 15 explicitly. Gemini owns microphone capture, recognition, and intent extraction; Carculator does not listen in the background. This is not a promise of universal Gemini/device availability or offline speech processing.
-2. Test the spoken request **"Please add rupees 5000 as cost of fuel for Etios"** with Carculator explicitly named or selected in Gemini. Also test `@Carculator` connected-app invocation. Record the actual supported spoken invocation; do not promise that the bare phrase or a retired Assistant query grammar routes to this app.
-3. Prefill the matching existing car, Fuel category, amount `5000.00`, INR currency, and the current local date/time. Show the car name and registration, currency, category, amount, date, and **Save** before any write. The user can change the car, amount, category, date, vendor, notes, and optional odometer reading.
-4. Support all active categories by their saved English names. Match car names and registrations without case differences and after trimming/collapsing whitespace. Compare registrations with spaces and hyphens removed. Match whole values only; do not use fuzzy matching, substring matching, model guesses, or unconfigured aliases.
-5. Auto-select a car only when the union of name and registration matches contains one car. If the car is missing, unknown, or ambiguous, leave the car unselected and explain that the user must choose. Show each choice with its registration to distinguish duplicate names. Do not infer a car from the last screen or from there being only one saved car.
-6. If a category is missing, unknown, deleted, or ambiguous after case/whitespace normalization, leave it unselected. Do not default to the first category. If an amount is missing or invalid, leave it blank and show a correction message. Preserve other valid fields so the user can complete the form.
-7. Treat supported voice amounts as INR major units. Accept a positive plain decimal string with up to two fractional digits and valid Indian or western comma grouping, such as `5,000` or `1,00,000`. Reject zero, negatives, exponent notation, malformed grouping, currency text in the amount field, fractions of a paise, and values that overflow a signed `Long` after multiplication by 100. Never round, wrap, or trust a model-generated amount without validation. Gemini converts spoken number words into the amount string.
-8. Always use INR for this voice flow, even when the display preference differs; display INR prominently and do not change that preference. Accept genuinely omitted currency, `INR`, `rupee` or `rupees` without case differences. A supplied invalid, overlong or unsupported currency clears the amount and requires the user to enter an INR amount; do not normalize it into an omitted currency. Never relabel dollars as rupees or convert currencies. Default the date to now and leave vendor, notes, odometer, and attachment empty; do not extract them from speech.
-9. Disable **Save** until an existing car, active category, and valid amount are available. Apply the same amount rules when the user edits this voice draft. If there are no cars or categories, explain what is missing and keep **Save** disabled; do not create records automatically.
-10. **Cancel** and Back discard the draft without writing. **Save** inserts one expense and opens that car's expense detail/list view. Disable repeated Save taps while the write is pending. If the write fails, keep the draft and show an error. Recheck the selected car/category before insertion and handle deletion races without a crash.
-11. Retain user edits, selected IDs, date, currency, and draft identity through rotation and saved-state restoration. Do not reapply assistant fields when a category/car flow emits or the activity resumes. Retrying the same saved draft must not insert a second expense. A separate function invocation starts a separate unsaved draft; it never silently overwrites an existing draft. No expense is created merely because Gemini calls or retries a function.
+1. Put an **Add expense by voice** microphone action in the Home screen toolbar (`MainActivity`). Keep the existing Add car action and manual expense navigation. Give the microphone an accessible label, a touch target of at least 48 dp, and an overflow entry when toolbar space is insufficient. Do not start listening at app launch or resume.
+2. On a tap, launch the installed speech-recognition activity in English (`en-IN`). The microphone button is inside Carculator; the recording prompt belongs to the recognition provider and can appear in a separate activity. Explain before the first launch that the provider may process speech online. Require a **Continue** tap or let the user cancel; remember this explanation locally. This is not Gemini invocation or a promise of offline recognition.
+3. Accept the example **"Please add rupees 5000 as cost of fuel for Etios"**. After transcription, open one new, unsaved voice draft. With one matching active Etios and Fuel category, prefill that car, `5000.00`, INR, Fuel, and the current local date/time. Show the recognized text, car name and registration, currency, amount, category, date, and **Save**.
+4. Follow the bounded English grammar below, not unrestricted natural-language understanding. Display example wording in the recognition prompt and an explanation when parsing fails. A nonempty but unsupported sentence opens a draft with unresolved fields so the user can complete it manually. Do not fabricate a successful parse or report that an expense was saved.
+5. Match saved English car names and category names as whole values, ignoring case and trimming/collapsing whitespace. Also match car registrations after removing spaces and hyphens. Deduplicate name/registration matches by car ID. Select a car only if exactly one nonarchived car matches; otherwise require a choice. Never infer a car from the last screen, a substring, approximate spelling, or there being only one car.
+6. Give the voice draft car and category selectors genuine unselected states. Show name plus registration for car choices. Exclude archived cars and deleted categories. Missing, unknown, or duplicate normalized names remain unresolved with a correction message; never select the first list item as a fallback. Preserve independently valid fields.
+7. Validate INR amounts without rounding. Accept positive digit amounts with at most two decimal places and valid Indian or western comma grouping, and the defined English number words. Reject zero, negatives, exponent notation, malformed grouping, fractions of a paise, and amounts exceeding signed `Long` minor units. Require correction instead of rounding, overflowing, or taking the first of several amounts.
+8. Use INR even if the app's display preference differs, show INR prominently, and do not change that preference. Accept omitted currency or one `INR`, `rupee`, `rupees`, `Rs`, `Rs.`, or `₹` marker next to the amount. An explicit unsupported, conflicting, or unrecognized currency expression leaves the amount blank; do not strip it and relabel the number as INR. No currency conversion.
+9. The user can change car, amount, category, date, vendor, notes, and optional odometer. Use the same exact numeric validation for edits to a voice draft; the amount field accepts digits, not spoken-number words or currency markers, and shows a decimal-keyboard hint. Do not extract dates or optional fields from speech; initialize vendor, notes, odometer, and attachment empty. Do not copy the transcript into expense notes.
+10. Disable **Save** until an existing nonarchived car, active category, and valid amount are selected and initial loading is complete. Show an actionable empty state when no eligible cars or categories exist. Do not create a car/category automatically. A missing recognizer, permission denial, recognition/network error, cancellation, or empty result creates no draft or expense and leaves manual entry usable.
+11. **Cancel**, Back, and leaving an unsaved form through the drawer discard it without writing. **Save** writes one expense, then opens that car's existing detail screen with the saved expense visible in its list. Disable duplicate Save taps while saving; keep the draft and an error on a failed write. Revalidate records at Save so deletion or archival does not produce a crash or a write against a now-ineligible selection.
+12. Preserve draft identity, date, selected IDs, field edits, and recognition text through rotation and Android saved-state restoration. Never reapply recognized fields on resume or list emissions. After a write commits, restoring or retrying that draft must not insert again or overwrite its saved expense. A fresh microphone tap after returning Home starts a different draft; identical legitimate expenses remain allowed.
+
+## Bounded parsing contract
+
+### Sentence structure
+
+- Trim outer whitespace, collapse internal whitespace, compare command words without case differences, and allow one final sentence terminator (`.`, `!`, or `?`). Do not remove punctuation inside saved names/registrations or numeric grouping.
+- Recognize these complete templates: `[please] add <money> as cost of <category> for <car>` and `[please] add <money> as <category> cost for <car>`. Square brackets mean optional text; angle brackets are slots. The first template is the requester's example.
+- Allow the final `for <car>` clause to be omitted; the car then stays unselected. Allow an empty amount or category slot in an otherwise recognizable template; that field stays unresolved. Do not add an unrestricted fallback that searches for any number and any known name.
+- A money slot has one amount and zero or one adjacent currency marker, before or after the amount. Parse all of it; unknown words are not ignorable filler. For example, `dollars 5000` is not an INR amount. Multiple currency markers or multiple amounts require correction.
+- Do not choose the first or last `for` blindly when saved names contain command words. Consider the possible complete template segmentations. If one includes a car clause and another treats that whole suffix as the category, discard the no-car interpretation only when its category has no exact eligible match and a car-clause interpretation has an exact eligible category match. Thus `fuel for Etios` resolves normally when Fuel exists, but a saved category named Fuel for Etios makes the interpretation ambiguous. If more than one interpretation remains, leave the affected fields unresolved; resolve a field only when the interpretations agree. With no reliable structure, leave all fields unresolved. A second `add` command outside a saved entity name is unsupported; do not split or execute multi-expense requests.
+- Bound a transcript to 1,024 UTF-16 code units and each car/category slot to 200. Reject an overlong transcript before parsing; do not truncate it into a different command. An overlong slot becomes unresolved. Use bounded parsing rather than unbounded regex backtracking.
+
+### Amount structure
+
+- Numeric input is unsigned ASCII digits, optionally comma-grouped, followed by an optional dot and one or two digits. Accept plain `5000`, `5,000`, `1,00,000`, and `5000.50`; reject `5,00`, `1e3`, signs, and more than two fractional digits. Permit at most 64 characters in a numeric amount.
+- English integer groups cover zero through nineteen, the tens twenty through ninety with an optional unit, and one through nine followed by `hundred` with an optional remainder. Permit `and` only between a hundred and its remainder. Normalize a hyphen between number words to a space, not inside entity names.
+- Larger word amounts combine nonzero groups from 1 through 999 with singular scales `thousand`, `lakh`, `million`, `crore`, `billion`, or `trillion` in strictly decreasing numeric order, followed by an optional unscaled group. Do not accept a repeated/ascending scale, an omitted group before a scale, or arbitrary digit/word mixtures. `five thousand` and `one lakh twenty thousand` are supported; `a few thousand` is not.
+- A word amount can end with `point` and one or two digit words (`zero` through `nine`), such as `five thousand point five zero`. Paise clauses, fractional phrases, and other number grammars require manual correction. A complete zero amount is invalid.
+- Convert accepted amounts with `BigDecimal`, multiply by 100, and use an exact `Long` conversion. Maximum is `92233720368547758.07` INR; `.08` at that magnitude overflows. Do not use the existing rounding `Formatters.majorToMinorCurrency()` for voice drafts.
 
 ## Technical design
 
-### Current app
+### Current app and change locations
 
-- `app/src/main/AndroidManifest.xml:11` keeps `AddExpenseActivity` private; only the launcher is exported.
-- `app/src/main/java/com/kdh/carculator/ui/AddExpenseActivity.kt:41` requires a car UUID. Its Save handler at line 127 creates an `Expense` through `ExpenseRepository`.
-- `app/src/main/java/com/kdh/carculator/data/entity/Car.kt:10` makes registrations unique, but car names are optional and nonunique.
-- `app/src/main/java/com/kdh/carculator/data/dao/CarDao.kt:27` can list cars. Categories expose active records through `ExpenseCategoryRepository.observeActive()`.
-- `app/src/main/java/com/kdh/carculator/data/KdhDatabase.kt:204` seeds `SYSTEM:FUEL`. Amounts use `Long` minor units; INR 5000 is 500000 paise.
-- `app/src/main/java/com/kdh/carculator/util/Formatters.kt:41` rounds and converts without an exact overflow check. Do not use that conversion for unvalidated voice drafts.
-- The project uses XML/ViewBinding activities, Room, coroutines, and Robolectric/Truth tests. Follow those patterns; do not add Compose, a DI framework, or an LLM SDK.
+- `app/src/main/java/com/kdh/carculator/ui/MainActivity.kt:26` owns the Home car list. It currently has no voice launcher or options-menu handler; wire the new action, do not assume `menu_main.xml` is already inflated.
+- `app/src/main/res/menu/menu_main.xml` and `app/src/main/res/values/strings.xml` are the toolbar/string extension points. Add a microphone vector and resource-based labels, examples, explanations, and errors. Preserve the shared toolbar/drawer in `app/src/main/java/com/kdh/carculator/ui/BaseDrawerActivity.kt`.
+- `app/src/main/java/com/kdh/carculator/ui/AddExpenseActivity.kt:41` currently finishes without `carId`; line 127 starts its Save handler. Add an explicit internal voice-create mode that does not require an initially selected car. Do not route this mode through `expenseId`, Update, or Delete.
+- `app/src/main/res/layout/activity_add_expense.xml` supplies the existing review/save UI. Add a voice-only transcript/status area and car selector. Add the voice-only unselected category row without changing manual create/edit defaults.
+- `app/src/main/java/com/kdh/carculator/repo/Repositories.kt` holds all repositories. Under the same package root, `data/dao/CarDao.kt:27` already lists cars; `ExpenseCategoryDao` exposes active categories and ID lookup. Expose the existing data needed by the voice resolver through these repositories.
+- Under `app/src/main/java/com/kdh/carculator/`, `data/entity/Expense.kt` uses a UUID primary key and `Long` minor units. `ExpenseDao.insert()` uses `ABORT`, not replace. `Car.archivedAtEpochMs` and `ExpenseCategory.isDeleted` define voice eligibility.
+- Keep XML/ViewBinding, activities, Room, coroutines, and Robolectric/Truth. Do not introduce Compose, a DI framework, an LLM SDK, a backend, or a new persistence schema.
 
-### Proposed Gemini contract
+### Capture and result boundary
 
-- Add one AppFunction named `prepareExpense` under `com.kdh.carculator`. Its purpose is to prepare an editable expense form, not to create a saved expense.
-- Accept only four optional nullable strings: `amount`, `category`, `car`, and `currency`. Resolve omitted values as null in the function body; AppFunctions does not apply Kotlin default arguments. Bound amount to 64 characters, category/car to 200 each, and currency to 20. Overlong or invalid fields become unresolved, not crashes.
-- Do not accept dates, persistent IDs, save/edit/delete commands, free-form conversation context, or arbitrary Intents. Preserve valid fields when another is unresolved. Do not expose separate list/read/update/delete functions.
-- Return a `PendingIntent` for the existing private `AddExpenseActivity`, using a newly constructed explicit Intent and `FLAG_IMMUTABLE | FLAG_ONE_SHOT`. Give every invocation a fresh draft UUID and distinct internal Intent data identity; extras alone do not distinguish PendingIntents. Never reuse a token in a way that overwrites another draft's slots.
-- The internal Intent carries only voice-draft mode, the new draft UUID and sanitized strings. Keep the activity non-exported. Do not add an exported voice gateway, public deep-link filter, legacy shortcuts capability, or mutable token.
-- The function does not access expense persistence or start the UI directly. Gemini may launch the returned token or ask for handoff confirmation. Report only that an unsaved form is available, not that an expense was added. Return no saved car/category lists, expense history, balances or registration lookup results to Gemini.
-- Use factual app metadata and KDoc to describe this prepare-only behavior and INR-only inputs. Describe omitted currency as INR and require the currency argument for explicitly named currency. Metadata is not a security boundary; validate the resulting fields in the app.
-- Prove the generated service, permission boundary, serialization of the returned PendingIntent and Gemini handoff in F2/F3. Do not declare a transport working because this design uses API types documented by Google.
+1. Use `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` with `LANGUAGE_MODEL_FREE_FORM`, `EXTRA_LANGUAGE = "en-IN"`, a localized example prompt, and `EXTRA_MAX_RESULTS = 1`. Use the AndroidX Activity Result API already available through `activity-ktx:1.9.2`. Register the launcher unconditionally in a stable order on every activity creation.
+2. Launch only after a user tap and the first-use explanation. Store that acknowledgement in a small private preference, not a Room migration. The provider controls recording UI and its own permissions. Add no Carculator `RECORD_AUDIO`, `INTERNET`, foreground microphone service, or broad package-visibility permission. Do not claim that provider processing is on-device or free.
+3. Start the recognition intent and handle `ActivityNotFoundException` and `SecurityException`. This avoids a package-visibility-dependent preflight query. Never hardcode a Google package or assume that Gemini being installed means this intent is available. Explain failure and keep the existing manual path; do not send the user into account enrollment.
+4. Permit only one pending capture per Home instance. Create and save its draft UUID before launch; retain pending/consumed state separately from the Activity Result registration. Disable repeated microphone taps while pending. Recreating Home must not start another recording automatically.
+5. Accept only `RESULT_OK` with a nonempty first `EXTRA_RESULTS` string within the transcript bound. Do not select a different hypothesis because it happens to match a car. Handle null/malformed results without crashing. On cancellation, failure, or rejection, clear the pending capture, re-enable the action, and do not open a form. Ignore callbacks without a pending capture.
+6. Consume a valid result once and build a new explicit Intent to the existing private `AddExpenseActivity`. Pass only voice-create mode, the bounded text, and the retained draft UUID. Do not forward provider extras, flags, URI grants, `carId`, or `expenseId`. Returning from the editor or rotating Home must not replay a consumed result into a second form.
+7. Keep `AddExpenseActivity` non-exported. Add no new exported component, share/deep-link filter, AppFunction, assistant capability, PendingIntent handoff, or external save/edit/delete action. Do not parse arbitrary launcher extras as voice input.
 
-### Proposed SDK and release work
+### Draft resolution and persistence
 
-- Include the required migration and target-behavior regression checks in the eventual feature scope, rather than leaving an untracked release prerequisite.
-- The local F2 matrix above provides the tested starting point: compile SDK 37, AGP 9.1.1, Gradle 9.3.1, build JDK 17 and test JDK 21. Carry its Kotlin/KSP/Room and test-runner compatibility findings into the implementation-ready revision; do not copy the current Kotlin 1.9/KSP 1.9 combination into AGP 9. The production build files have not been migrated.
-- Target API 36 or the higher Play-required level at submission. Keep minimum API 26. Test Android 15 and 16 target-behavior changes, including edge-to-edge insets, keyboard/form usability, Back/Cancel and lifecycle/background behavior.
-- API 36 Play compliance alone can use the existing AGP 8.12/Gradle 8.13 toolchain. The larger migration above comes from AppFunctions, not from confusing target SDK with minimum OS.
-- Verify release-bundle metadata and Play/Connected Apps approval independently of debug builds. No publication or account/terms acceptance is authorized by this document.
+1. Add pure `VoiceExpenseParser` and `VoiceExpenseDraft` validation/resolution helpers in `com.kdh.carculator.util`. Separate sentence/amount parsing from database-backed entity matching so the grammar has deterministic host tests.
+2. Resolve against current nonarchived cars and active categories after those lists and settings load. Apply initial prefill once. On restoration, saved field values and selected IDs take precedence over the original transcript. Refresh choice labels/lists without resetting edits; clear a selected ID only if it becomes ineligible.
+3. Keep raw text in the unsaved screen state only. Do not log it, persist it in an expense, add telemetry, read the clipboard, or forward car lists or expense history to the provider. Do not provide the recognizer with car/category bias lists. Existing user-enabled keyboard input is not a new app speech integration.
+4. Use a stable draft UUID as the eventual expense primary key. Keep date and first-save timestamps stable across a retry. Save through an `ExpenseRepository` voice-create operation in a Room transaction: first detect an already committed draft ID, otherwise validate the selected car/category again and insert once with the exact validated amount.
+5. A previously committed draft completes navigation using the stored expense; it does not update it to match later in-memory edits. Serialize/check the ID inside the transaction, not only in the UI. Keep the existing DAO's `ABORT` behavior; do not use `REPLACE` or deduplicate by amount/car/date.
+6. Prevent another Save while its write is pending. On recreation, reconcile against the stored draft ID rather than restoring a permanently busy flag. A cancelled transaction must leave no expense. A commit whose success callback was lost must still be recognized on restore/retry.
+7. Navigate on success to `CarDetailActivity` for the stored car with a back stack that does not return to a saveable completed form. On failure, retain editable values and show a resource-based error. Cancel/Back never issues an insert or deletes an already committed expense.
+8. Preserve database version 3 and all entity/table definitions. Verify persistence with the real repository and in-memory Room test patterns. Do not add a production database setter or unrelated refactor solely to support tests.
 
-### Boundary, form, and persistence
+### Compatibility and release scope
 
-1. Treat AppFunction input as untrusted prefill data. The generated platform service is the external boundary; the editable form stays private. Require only the platform's documented binding/execution protections, not a caller-provided identity or command flag.
-2. Validate the four string parameters before building the immutable token, and validate amount/currency again before Save. An explicit non-INR currency must not become an INR amount. Ignore or reject unsupported fields at the generated schema boundary; no external `expenseId` can select edit mode.
-3. Decode only the internal voice-draft fields in `AddExpenseActivity`. Do not forward incoming flags, arbitrary extras or URI grants. Resolve saved cars/categories inside the app only after the user opens the token.
-4. Extend the existing add-expense form for voice drafts instead of duplicating its save UI. Add a car selector visible in voice mode, with a genuine unselected state; use name plus registration labels. Give its category selector an unselected state in this mode too. Keep manual create/edit behavior unchanged and do not allow the voice route into edit/delete mode.
-5. Add a small `VoiceExpenseDraft`/resolver in `com.kdh.carculator.util` for parameter validation and matching against car/category lists. Keep amount conversion in decimal arithmetic, ending with an exact `Long` conversion. Expose a one-shot car list through `CarRepository` using the existing DAO. Resolve against current records; exclude archived cars from new voice entries.
-6. In `AddExpenseActivity`, wait for settings/categories/cars before initial binding, apply assistant prefill once, then treat saved state and user edits as authoritative. Use the function-created draft UUID as the eventual expense primary key; retain it in saved state and reuse it for retries. Keep pending-write and completed state separate from initial prefill.
-7. Save through the existing repository/Room path, preserving create timestamps on retries. A retry that finds the same draft UUID already stored completes navigation without another insert. Do not deduplicate separate user commands by amount/car/date; users can incur identical expenses.
-8. Keep database version 3 and its schema unchanged. Add no app microphone/network permission, backend, app-owned cloud inference, or secret. Gemini's own processing, connectivity, account access and provider terms are separate prerequisites; do not promise a free or offline assistant service. Add UI strings to resources for unresolved fields and failures.
+- Keep minimum API 26 for existing manual entry. Verify the selected voice flow on Android 15/API 35 and Android 16/API 36; below Android 15 it can use the same standard intent when available, but no assistant or provider availability is guaranteed.
+- Use compile and target SDK 36 for the implementation. Current Play phone-app submissions require target 36 or higher; this does not require an Android 16 phone or raising `minSdk`. Recheck the submission-time rule before any later publication.
+- Retain AGP 8.12.1, Gradle 8.13, Kotlin 1.9.24/KSP 1.9.24-1.0.20, and Room 2.6.1 as the implementation baseline. AppFunctions' compile-37/AGP-9/Room-2.8 migration is no longer needed. Do not import it from the isolated experiment.
+- Upgrade the host-test runner from Robolectric 4.12.2 to 4.16.1 for API 35/36 tests; use JDK 21 for API 36 test workers while keeping compilation at JVM 17. Configure test JVM exports only if required by the runner and record the effective dependency/JDK matrix. These are proposed versions, not a passing compatibility claim.
+- Include the target-SDK behavior fixes required on the touched screens: system-bar insets, keyboard access to fields/Save, and Back/Cancel under gesture navigation. Correct the known AppCompat menu `showAsAction` lint errors using the `res-auto` namespace; do not suppress lint to pass the build.
+- Build a debug test artifact and a release bundle; publication, enrollment, terms acceptance, production signing, and Google Console changes require separate authorization. Updating an existing phone installation requires a compatible signing certificate/version. Never uninstall or clear the user's app data to get a test artifact installed; report a mismatch and arrange a safe test installation through the foreman.
 
-## Decisions
+## Decisions and alternatives
 
-| Decision | Chosen approach and trade-off |
+| Decision | Choice and trade-off |
 | --- | --- |
-| System assistant versus in-app microphone | System assistant only, per the requester. An in-app microphone is easier to distribute but does not satisfy the requested entry point. |
-| Legacy Assistant versus Gemini | Do not rely on discontinued mobile Assistant. Use the approved feasibility-first Gemini/AppFunctions direction on Android 16+, with preview, policy and SDK costs. The requester accepted this proposal's changed baseline for feasibility; Android 15 assistant support remains unmet. |
-| Preserve Android 15 assistant support versus change the baseline | No supported route has been established for Android 15. Keeping that requirement means pausing this feature, not silently substituting an in-app microphone or manual entry. |
-| SDK migration versus blocking dependency | Propose including migration and target-behavior checks in the feature after feasibility. A compliant SDK target is mandatory for Play publication even if a different integration is chosen later. |
-| Confirmation | Open an editable form and require Save, exactly as requested. No background write; any Gemini handoff confirmation does not authorize Save. |
-| Reuse versus export the form | Keep the form private and return an explicit immutable, single-use PendingIntent. Do not export the existing editor or add a direct external edit/save path. |
-| Deterministic matching versus inference | Match saved values, otherwise require a choice. Do not add fuzzy aliases or cloud inference that can pick the wrong car/category or add cost. |
-| Currency/date scope | INR and now for voice drafts; manual form fields remain available. Other currencies and spoken dates are deferred. |
+| Entry workflow | The requester chose an in-app microphone. It works without Android 16 AppFunctions but requires opening Carculator and tapping; it does not fulfill a one-shot command to the system assistant. |
+| Recognition API | Use the provider's `RecognizerIntent` activity. Direct `SpeechRecognizer` permits custom inline recording UI but needs app microphone permission and more recording/lifecycle state; it is not required for this workflow. Keyboard dictation alone avoids a launcher but does not provide the requested dedicated microphone action. |
+| Parsing | Parse a documented English subset locally, then require correction. Cloud LLM parsing accepts broader wording but adds credentials, data transfer, cost and failure modes; no paid inference was requested. |
+| Review UI | Extend the private existing editor for voice-create mode instead of duplicating a save form or exporting it. Unresolved selectors add work but prevent an arbitrary car/category choice. |
+| Currency and matching | Retain INR, today, existing records, exact matches, and explicit Save. Do not introduce conversions, fuzzy name guesses, or spoken-date interpretation. |
+| Other assistant routes | Legacy Assistant is not a supported phone fallback. Remote Gemini MCP adds a hosted service and eligibility/handoff uncertainty. Manual Gemini copy/paste adds user steps. The requester selected none of those routes. |
+| SDK scope | Include target-36 compliance and its regression checks using the existing AGP 8 toolchain, not the superseded AppFunctions migration. Minimum OS remains 26. |
 
-## Assumptions and approval boundaries
+## Assumptions and boundaries
 
-- **Approved feasibility scope:** The requester replied **"Approved, please go ahead."** to revision `60ae14e`, including the proposed Android 16+ Gemini baseline, migration scope and bounded synthetic investigation. That approval explicitly excludes production integration until the feasibility gates pass and an implementation-ready revision receives separate approval.
-- **Delegated local assumptions:** The requester then said **"Please go ahead with good assumptions. Don't get blocked on trivial stuff ."** Proceed with independent local build/test work and record its assumptions instead of treating missing onboarding details as a reason to do no local work.
-- **Working hypothesis, not policy clearance:** Minimal user-provided expense prefill may be eligible, but Google's financial-details restriction has not been clarified for this use case. The local fixture avoids that question by using only a synthetic nonfinancial label and never connecting to Gemini or exposing an expense function.
-- **Unknown, not assumed available:** Intended phone/model, Gemini eligibility/version, actual test locale, Play app/account access, preview admission, terms acceptance, category/listing eligibility and publication approvals. These remain prerequisites for the external/device gates, not completed onboarding.
-- Preserve the agreed English/INR, existing-car/category, editable-form and explicit-Save scope. Start feasibility testing with English and record the actual locale; do not carry custom App Actions' en-US-only or two-text-slot restrictions into AppFunctions.
-- Maker-checker acceptance at `60ae14e` established document coherence, not runtime feasibility. The later approval and local evidence do not pass F1-F4 or authorize production work; the post-feasibility implementation-ready revision remains required.
+- **User decisions:** "Add a microphone inside Carculator"; editable prefill with explicit Save; English/INR/today and existing-car/category scope; guided user-run testing on the OnePlus CE3 Lite/Android 15. Carculator is installed and Gemini works by user report, but Gemini is not a prerequisite for this design.
+- **Proposed details for approval:** Home toolbar entry, provider-owned speech dialog, first-use online-processing explanation, bounded templates/number words, and local deterministic parsing. These specify the chosen workflow; they are not claims of a phone test or separate user instructions.
+- **Unknown:** The installed recognizer, English model/network availability, current app signing identity/version, and real transcription of Etios. Verify them through guided testing without collecting account credentials or private expense data.
+- **No implementation authorization yet:** The earlier "Approved, please go ahead" approved the Android 16+ synthetic feasibility proposal, not this rewrite. The later assumptions delegation did not authorize an arbitrary workflow change. Obtain approval of the checker-reviewed revision before writing application code.
 
 ## Out of scope
 
-- A legacy Assistant/App Actions fallback, Android 15 assistant-support claims, Gemini Nano, Firebase AI Logic, remote MCP, and app-owned cloud parsing.
-- In-app microphone capture, continuous listening, lock-screen bypass, Android Auto, watches, tablets, and smart speakers.
-- Expense edit/delete/query commands, car/category creation, speech aliases, other currencies/languages, spoken historical dates, and extraction of optional expense fields.
-- Unrelated changes to manual amount rules, schema migrations, unrelated dependency upgrades, broad refactors, or the existing delete-car PRD. Required compatibility migration is proposed in scope, subject to the approval and feasibility gates.
+- Gemini/AppFunctions, legacy App Actions, connected-app registration, remote MCP, in-app cloud AI, and guaranteed hotword/lock-screen/continuous/offline recognition.
+- A microphone in every expense field or edit screen, a launcher shortcut, a general-purpose text/share/deep-link gateway, and transcription-based edit/delete/query commands.
+- Fuzzy aliases, non-English parsing, non-INR amounts, multiple expenses per sentence, spoken dates/optional expense fields, and automatic car/category creation.
+- Schema migrations, destructive upgrade/install workarounds, unrelated manual-entry validation changes, the separate delete-car feature, and unrelated dependency/framework upgrades.
 
 ## Validation criteria
 
-Report results separately as passed, failed, blocked or not run. Document review is not runtime proof, and direct invocation is not Gemini speech-routing proof.
+All checks below are required during implementation, not results of this documentation revision. Report passed, failed, blocked, and not run separately. A synthetic result proves result handling, not real microphone/provider behavior.
 
-1. **Feasibility:** Record F1-F4 evidence, the immutable-token handoff result, the exact tested version matrix and any Google approval limits in this PRD. Obtain requester approval before the spike and approval of the implementation-ready revision before production integration. A missing prerequisite is blocked, not a pass.
-2. **Resolver:** Add `VoiceExpenseDraftTest` cases for the example (500000 paise), decimal/grouped amounts, each rejection rule, unsupported currency, unique/duplicate/missing cars, registration normalization, active categories and unresolved parameters. Run `./gradlew :app:testDebugUnitTest --tests "com.kdh.carculator.util.VoiceExpenseDraftTest"`.
-3. **Function and form:** Add `PrepareExpenseFunctionTest` and `AddExpenseActivityTest` for omitted/overlong inputs; distinct immutable one-shot tokens; private destination and ignored edit/delete IDs; no expense write before Save; unresolved/no-record states; non-INR preferences and unsupported requested currencies; corrections; Cancel; rapid taps; failed/persisted-draft retries; and recreation. Use existing Room/Robolectric patterns and test-side database isolation, not a production test seam. Run `./gradlew :app:testDebugUnitTest --tests "com.kdh.carculator.appfunctions.PrepareExpenseFunctionTest" --tests "com.kdh.carculator.ui.AddExpenseActivityTest"`. Exercise generated parameter dispatch as well as direct Kotlin calls.
-4. **Build and compatibility:** After relevant tests, run `./gradlew :app:lintDebug :app:assembleDebug :app:bundleRelease`. Inspect merged manifests and the release bundle for minimum API 26, compliant target SDK, private editor, generated service protections and AppFunctions metadata. Check Room generation and unchanged schema. Run any applicable repository formatter once last; do not add one for this feature.
-5. **Manual and draft UI:** Use computer-use video on Android 15 to verify installation/startup, manual add/edit/save, Back/Cancel, insets and keyboard usability without AppFunctions. On Android 16+ also exercise a unique Etios example, duplicate Etios names with different registrations, unresolved amount/category/currency correction, no-record states, Cancel, explicit Save/result and rotation without overwritten edits or duplicate insertion. Include API 26 startup/manual smoke coverage to preserve the existing minimum. Attach media to the PR, not the repository.
-6. **Gemini end to end:** On the intended eligible Android 16+ phone with the connected-app preview/version configured, speak the example with Carculator named or selected, once with Carculator's process not running and once with it backgrounded. Capture Gemini's actual transition or handoff confirmation, the populated INR form, and explicit Save/result through computer use. Confirm no expense before Save and one INR 5000 Fuel expense afterward for each invocation. Record phone/OS, Gemini version, locale, invocation, linked Play app, registration/approval state and the valid background-launch privilege chain required by F3. A sample agent, adb launch or fabricated assistant UI cannot replace this evidence.
-7. **Release:** Confirm the submission-time target API policy and record Play/Connected Apps approval and publishing evidence before claiming public availability. If device, account, preview, policy or approval evidence is missing, identify it in the PR and foreman handoff; keep the feature/release blocked rather than declaring assistant integration proven.
+| Check | Executable proof |
+| --- | --- |
+| Parser and resolver | Add `VoiceExpenseParserTest` and `VoiceExpenseDraftTest`. Cover both templates; `5000` and `five thousand` to 500000 paise; supported number structures; exact grouping/precision/overflow boundaries; missing slots; unknown/conflicting currency; malformed/overlong/multi-command text; ambiguous segmentation; normalized car/registration/category matching, duplicates and ineligible records. Run `./gradlew :app:testDebugUnitTest --tests "com.kdh.carculator.util.VoiceExpense*Test"`. |
+| Capture boundary and lifecycle | Add `MainActivityTest` on APIs 35/36. Assert user-only launch, first-use explanation/Cancel, English recognizer intent, launch exceptions, one pending request, null/blank/malformed/cancelled/overlong results, first-result-only handling, restored pending capture, one private form launch, and no replay/write. Use Robolectric result/Intent facilities, not a new production test seam. |
+| Form and persistence | Add `AddExpenseActivityTest` on APIs 35/36 and `VoiceExpenseSaveTest` using real Room operations. Assert no write before Save; visible correct prefill/INR despite a non-INR setting; unresolved/no-record states; edits preserved on list emissions/recreation; exact numeric edits; Cancel/Back; car/category deletion/archival at Save; duplicate taps, failed write, committed-draft retry and lost callback; a new command can save an identical second expense. Include API 26 application/manual-entry smoke coverage. Run `./gradlew :app:testDebugUnitTest --tests "com.kdh.carculator.ui.MainActivityTest" --tests "com.kdh.carculator.ui.AddExpenseActivityTest" --tests "com.kdh.carculator.repo.VoiceExpenseSaveTest"` with JDK 21 test workers. |
+| Existing behavior and build | Run the existing unit tests with `./gradlew :app:testDebugUnitTest` once for the SDK/test-runner change, then `./gradlew :app:lintDebug :app:assembleDebug :app:bundleRelease`. Verify unchanged schema/version 3 and inspect merged/release manifests for min 26, target 36, private editor, and no new microphone/network/service/exported boundary. Record effective versions and warning counts. No formatter is configured; do not add one for this work. |
+| Rendered app UI | After a successful build, use computer-use video on an accessible Android device/emulator to show the Home action, editable review, correction, cancellation, explicit Save/result, rotation, and manual add/edit under the new target. Check TalkBack labels, 48 dp target, overflow, insets, keyboard, and gesture Back. Label injected-result demonstrations as result handling only. If the surface cannot be reached, state that limitation in the PR and keep the visual check outstanding; no mockup replaces it. |
+| Actual speech on the user's phone | Supply guided steps and synthetic Etios/Fuel fixtures. Have the requester record the OnePlus/Android 15 microphone tap, provider prompt, the exact spoken example, resulting INR 5000/Fuel/car review, an edit, Cancel with no new expense, then a new capture and explicit Save with exactly one new expense. Include a word-number attempt, unknown/duplicate car correction, and a recognition cancellation/failure. Record OS/app/provider versions, locale and network condition. Attach the user-provided recording and redacted logs to the PR as owner-run evidence, not as agent computer-use captures. This check remains required even when host tests pass. |
+| Installation and later-OS smoke | Before phone installation, establish an owner-approved, data-preserving path with compatible signing/version or a separate safe test device. Verify existing data survives an actual compatible upgrade. Exercise launch, review/Save and manual add/edit on an Android 16 device/emulator as target-36 smoke coverage, plus API 26 manual startup. Do not claim an untested upgrade, recognizer, or OS passed. |
+
+Keep recordings/logs outside the repository and attach proof to the PR. If no Android rendering surface or safe device installation is available, report the concrete blocker and missing criteria before delivery; do not claim the feature verified. The requester has chosen guided real-phone testing, not remote account access, buying/upgrading a phone, or uninstalling an existing app.
+
+## Historical Android 16+ experiment — paused, not current validation
+
+- The requester paused the AppFunctions approach after supplying the Android 15 phone. Its F1–F4 gates are not prerequisites for this in-app design, and their unfinished checks must not be described as passing.
+- The [previous committed PRD at `89fe84e`](https://github.com/PaulDaviesC/Carculator/blob/89fe84ec81267a1ad3e0e06ee42728970d5d4d88/docs/prd/assistant-add-expense.md) preserves the full pinned matrix, local compatibility corrections, gate status, and limitations. Independent checker acceptance applied to `60ae14e` only, not this revision.
+- On 8 December 2026, an isolated synthetic, disabled `prepareReview(label)` experiment passed 103 unit tests, lint with zero errors/161 warnings, debug/test-APK builds, release-bundle generation and bundle validation after temporary menu corrections. No original app Kotlin source changed. It did not implement expense prefill or exercise physical installation, upgrade, Binder/Gemini handoff, real speech, or publication.
+- Evidence: `assistant-feasibility-evidence-menu-compat.zip`, SHA-256 `abc3cca23a9b56f06a222ce9f2defc0525d74266607830e6795ad933c5d1c596`, attached to the [feasibility run](https://platform.warp.dev/tA1X9i7PqCzQWqbQOhLkV8/runs/01a25401-6756-778c-bb04-3abd3cfff36d). Do not count those 103 tests as tests of the new microphone workflow.
 
 ## References
 
-- [Mobile Assistant discontinuation announcement](https://support.google.com/assistant/thread/457649886/important-update-transitioning-from-google-assistant-to-gemini-on-mobile?hl=en)
+- [Android recognition activity and result parameters](https://developer.android.com/reference/android/speech/RecognizerIntent)
+- [Activity Result registration, restoration, and testing](https://developer.android.com/training/basics/intents/result)
+- [Launching other apps under package visibility](https://developer.android.com/training/package-visibility/use-cases)
+- [Direct SpeechRecognizer permission and remote-processing caveats](https://developer.android.com/reference/android/speech/SpeechRecognizer)
+- [AGP 8.12 API-36 and Gradle/JDK compatibility](https://developer.android.com/build/releases/agp-8-12-0-release-notes)
+- [Robolectric SDK/JDK compatibility](https://robolectric.org/compatibility_table/)
+- [Play target API requirements, checked 10 December 2026](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en)
+- [AppFunctions Android 16+ requirement](https://developer.android.com/ai/appfunctions)
 - [Current help: cannot switch back to mobile Assistant](https://support.google.com/gemini/answer/16938321?hl=en)
-- [AppFunctions preview and Android 16+ runtime support](https://developer.android.com/ai/appfunctions)
-- [Current AppFunctions build requirements and generated service](https://developer.android.com/ai/appfunctions/add-appfunctions)
-- [AppFunctions PendingIntent guidance and data-sharing restrictions](https://developer.android.com/ai/appfunctions/quality-guidelines)
-- [Activity security and PendingIntent background-launch requirements](https://developer.android.com/guide/components/activities/background-starts)
-- [Gemini Connected Apps onboarding and listing requirements](https://developer.android.com/ai/appfunctions/create-manage-connected-apps)
-- [Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
-- [AGP 8.12 supports API 36](https://developer.android.com/build/releases/agp-8-12-0-release-notes)
-- [AGP 9.1 compatibility matrix](https://developer.android.com/build/releases/agp-9-1-0-release-notes)
+- [Remote Gemini custom-app eligibility](https://support.google.com/gemini/answer/17209137?co=GENIE.Platform%3DAndroid&hl=en)
