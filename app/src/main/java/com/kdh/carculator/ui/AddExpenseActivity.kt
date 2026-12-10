@@ -1,6 +1,8 @@
 package com.kdh.carculator.ui
 
 import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Toast
@@ -19,6 +21,7 @@ import java.util.Calendar
 import java.util.UUID
 
 class AddExpenseActivity : BaseDrawerActivity() {
+    private var voiceEditor: VoiceExpenseEditor? = null
     private lateinit var binding: ActivityAddExpenseBinding
     private lateinit var repo: ExpenseRepository
     private lateinit var catRepo: ExpenseCategoryRepository
@@ -37,6 +40,20 @@ class AddExpenseActivity : BaseDrawerActivity() {
         repo = ExpenseRepository(this)
         catRepo = ExpenseCategoryRepository(this)
         settingsRepo = SettingsRepository(this)
+
+        if (intent.getBooleanExtra(EXTRA_VOICE_MODE, false)) {
+            val id = intent.getStringExtra(EXTRA_VOICE_ID)
+            val text = intent.getStringExtra(EXTRA_VOICE_TEXT)
+            val validId = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+            if (!validId || text.isNullOrBlank() ||
+                text.length > com.kdh.carculator.util.VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH) {
+                finish()
+                return
+            }
+            voiceEditor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, text,
+                savedInstanceState?.getBundle("voiceEditor"))
+            return
+        }
 
         val carId = intent.getStringExtra("carId")
         if (carId == null) { finish(); return }
@@ -197,5 +214,26 @@ class AddExpenseActivity : BaseDrawerActivity() {
 
     private fun updateSelectedDateLabel() {
         binding.tvSelectedDate.text = Formatters.formatDateTime(selectedEpochMs)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        voiceEditor?.let { outState.putBundle("voiceEditor", it.saveState()) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDrawerNavigation() {
+        if (voiceEditor != null) finish()
+    }
+
+    companion object {
+        private const val EXTRA_VOICE_MODE = "voiceCreate"
+        private const val EXTRA_VOICE_ID = "voiceDraftId"
+        private const val EXTRA_VOICE_TEXT = "voiceText"
+
+        fun voiceIntent(context: Context, draftId: String, text: String): Intent =
+            Intent(context, AddExpenseActivity::class.java)
+                .putExtra(EXTRA_VOICE_MODE, true)
+                .putExtra(EXTRA_VOICE_ID, draftId)
+                .putExtra(EXTRA_VOICE_TEXT, text)
     }
 }

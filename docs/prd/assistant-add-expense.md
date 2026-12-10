@@ -4,7 +4,7 @@
 
 Add a microphone action inside Carculator. The user opens the app, taps the action, speaks one expense, reviews an editable form, and taps **Save**. Use Android speech recognition for transcription and local deterministic parsing for expense fields. Support the requester's OnePlus CE3 Lite on Android 15 without AppFunctions or a Gemini connection.
 
-**Status: revised proposal; implementation is not approved.** On 10 December 2026, the requester chose **"Add a microphone inside Carculator"** after pausing the Android 16+ approach. This replaces the earlier assistant-originated entry requirement. Keep this document on the existing PR and branch, run the requested independent maker–checker review, and seek approval of the revised document before implementation. Earlier approvals and test results do not approve or verify this design.
+**Status: approved for implementation.** On 10 December 2026, the requester approved checker-converged revision [`4da09062`](https://github.com/PaulDaviesC/Carculator/blob/4da09062e4c3ef40e33088eff449254bc87e459e/docs/prd/assistant-add-expense.md). The chosen **"Add a microphone inside Carculator"** workflow replaces the earlier assistant-originated entry requirement. Approval and independent document review do not establish runtime, device, or safe-upgrade validation.
 
 ## Product behavior
 
@@ -107,9 +107,9 @@ Add a microphone action inside Carculator. The user opens the app, taps the acti
 ## Assumptions and boundaries
 
 - **User decisions:** "Add a microphone inside Carculator"; editable prefill with explicit Save; English/INR/today and existing-car/category scope; guided user-run testing on the OnePlus CE3 Lite/Android 15. Carculator is installed and Gemini works by user report, but Gemini is not a prerequisite for this design.
-- **Proposed details for approval:** Home toolbar entry, provider-owned speech dialog, first-use online-processing explanation, bounded templates/number words, and local deterministic parsing. These specify the chosen workflow; they are not claims of a phone test or separate user instructions.
+- **Approved design:** Home toolbar entry, provider-owned speech dialog, first-use online-processing explanation, bounded templates/number words, and local deterministic parsing. These specify the chosen workflow; they are not claims of a phone test.
 - **Unknown:** The installed recognizer, English model/network availability, current app signing identity/version, and real transcription of Etios. Verify them through guided testing without collecting account credentials or private expense data.
-- **No implementation authorization yet:** The earlier "Approved, please go ahead" approved the Android 16+ synthetic feasibility proposal, not this rewrite. The later assumptions delegation did not authorize an arbitrary workflow change. Obtain approval of the checker-reviewed revision before writing application code.
+- **Authorization:** The requester's later "approved" authorizes implementation of the checker-reviewed microphone revision `4da09062`. Earlier feasibility approvals do not count as verification of this workflow. Publication, production signing and destructive installation remain unauthorized.
 
 ## Out of scope
 

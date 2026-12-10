@@ -1,0 +1,25 @@
+<resources>
+    <string name="voice_add_expense">Add expense by voice</string>
+    <string name="voice_continue">Continue</string>
+    <string name="voice_provider_explanation">Your speech provider records and transcribes your request. It may process speech online under its own terms. Carculator does not record audio. Review all fields before saving.</string>
+    <string name="voice_example">Please add rupees 5000 as cost of fuel for Etios</string>
+    <string name="voice_no_result">No usable speech result. Try again or add the expense manually.</string>
+    <string name="voice_unavailable">Speech recognition is unavailable or not permitted. You can still add expenses manually.</string>
+    <string name="voice_transcript">Recognized text: %1$s</string>
+    <string name="voice_review">Review the recognized text and every field. Choose any missing car or category and enter an INR amount. Nothing is saved until you tap Save.</string>
+    <string name="voice_empty_cars">No active cars. Cancel and add or restore a car from Home before adding an expense.</string>
+    <string name="voice_empty_categories">No active categories. Cancel and restore an expense category before adding an expense.</string>
+    <string name="voice_choose_car">Choose car</string>
+    <string name="voice_choose_category">Choose category</string>
+    <string name="voice_car">Car</string>
+    <string name="voice_car_label">%1$s — %2$s</string>
+    <string name="voice_amount_hint">Positive INR amount, at most two decimal places</string>
+    <string name="voice_invalid_amount">Enter a positive INR amount with at most two decimal places.</string>
+    <string name="voice_invalid_odometer">Enter a valid nonnegative whole-meter reading or leave empty.</string>
+    <string name="voice_failed">Could not load or save this draft. Your edits are kept; try again.</string>
+    <string name="voice_load_failed">Could not load this draft. Your edits are kept. Tap Retry or Cancel.</string>
+    <string name="voice_retry">Retry</string>
+    <string name="voice_car_unavailable">This car is no longer active. Choose another car.</string>
+    <string name="voice_category_unavailable">This category is no longer active. Choose another category.</string>
+    <string name="voice_aggregate_limit">This amount exceeds the safe total for this car. Reduce it or choose the correct car. Nothing was saved.</string>
+</resources>

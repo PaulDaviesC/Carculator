@@ -1,7 +1,14 @@
 package com.kdh.carculator.ui
 
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import android.view.View
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -22,8 +29,31 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.UUID
+import com.kdh.carculator.util.VoiceExpenseParser
 
 class MainActivity : BaseDrawerActivity() {
+    private var pendingVoiceId: String? = null
+    private var explainingVoice = false
+    private val recognizeSpeech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val draftId = pendingVoiceId
+        pendingVoiceId = null
+        invalidateOptionsMenu()
+        if (draftId != null && result.resultCode == RESULT_OK) {
+            val text = try {
+                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            } catch (_: RuntimeException) {
+                null
+            }
+            if (!text.isNullOrBlank() && text.length <= VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH) {
+                startActivity(AddExpenseActivity.voiceIntent(this, draftId, text))
+            } else {
+                Toast.makeText(this, R.string.voice_no_result, Toast.LENGTH_LONG).show()
+            }
+        } else if (draftId != null && result.resultCode != RESULT_CANCELED) {
+            Toast.makeText(this, R.string.voice_no_result, Toast.LENGTH_LONG).show()
+        }
+    }
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: CarRepository
     private lateinit var expRepo: ExpenseRepository
@@ -40,6 +70,7 @@ class MainActivity : BaseDrawerActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
+        pendingVoiceId = savedInstanceState?.getString("pendingVoiceId")
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -77,6 +108,78 @@ class MainActivity : BaseDrawerActivity() {
                 }
             }
         }
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_main, menu)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_voice_expense)?.isEnabled = pendingVoiceId == null && !explainingVoice
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.action_voice_expense -> {
+            if (pendingVoiceId == null && !explainingVoice) {
+                val prefs = getSharedPreferences("voice_entry", MODE_PRIVATE)
+                if (prefs.getBoolean("provider_explained", false)) {
+                    launchRecognition()
+                } else {
+                    explainingVoice = true
+                    invalidateOptionsMenu()
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.voice_add_expense)
+                        .setMessage(R.string.voice_provider_explanation)
+                        .setPositiveButton(R.string.voice_continue) { _, _ ->
+                            prefs.edit().putBoolean("provider_explained", true).apply()
+                            launchRecognition()
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .setOnDismissListener {
+                            explainingVoice = false
+                            invalidateOptionsMenu()
+                        }
+                        .show()
+                }
+            }
+            true
+        }
+        R.id.action_settings -> {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            true
+        }
+        else -> super.onOptionsItemSelected(item)
+    }
+
+    private fun launchRecognition() {
+        if (pendingVoiceId != null) return
+        pendingVoiceId = UUID.randomUUID().toString()
+        invalidateOptionsMenu()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_example))
+        try {
+            recognizeSpeech.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            recognitionUnavailable()
+        } catch (_: SecurityException) {
+            recognitionUnavailable()
+        }
+    }
+
+    private fun recognitionUnavailable() {
+        pendingVoiceId = null
+        invalidateOptionsMenu()
+        Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pendingVoiceId", pendingVoiceId)
+        super.onSaveInstanceState(outState)
     }
 }
 

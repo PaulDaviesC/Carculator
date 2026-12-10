@@ -1,6 +1,7 @@
 package com.kdh.carculator.repo
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.kdh.carculator.data.DatabaseProvider
 import com.kdh.carculator.data.entity.Car
 import com.kdh.carculator.data.entity.Expense
@@ -8,6 +9,7 @@ import com.kdh.carculator.data.entity.ExpenseCategory
 import com.kdh.carculator.data.entity.OdometerLog
 import com.kdh.carculator.data.entity.AppSettings
 import kotlinx.coroutines.flow.Flow
+import java.math.BigInteger
 
 class CarRepository(context: Context) {
     private val db = DatabaseProvider.get(context)
@@ -50,6 +52,30 @@ class ExpenseRepository(context: Context) {
     suspend fun getById(id: String) = dao.getById(id)
     suspend fun listAllForCar(carId: String) = dao.listAllForCar(carId)
 
+    suspend fun addVoice(expense: Expense): Expense = db.withTransaction {
+        dao.getById(expense.id)?.let { return@withTransaction it }
+        if (expense.amountMinor <= 0 || expense.currencyCode != "INR") {
+            throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.INVALID_AMOUNT)
+        }
+        val car = db.carDao().getById(expense.carId)
+        if (car == null || car.archivedAtEpochMs != null) {
+            throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.CAR_UNAVAILABLE)
+        }
+        if (db.expenseCategoryDao().getById(expense.categoryId)?.isDeleted != false) {
+            throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.CATEGORY_UNAVAILABLE)
+        }
+        val budget = dao.listAllForCar(expense.carId).asSequence()
+            .filter { it.currencyCode == "INR" }
+            .fold(BigInteger.valueOf(expense.amountMinor)) { sum, row ->
+                sum + BigInteger.valueOf(row.amountMinor).abs()
+            }
+        if (budget > BigInteger.valueOf(Long.MAX_VALUE)) {
+            throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.AGGREGATE_LIMIT)
+        }
+        dao.insert(expense)
+        expense
+    }
+
     // Pagination
     suspend fun pageInitialByCar(carId: String, limit: Int): List<Expense> = dao.pageInitialByCar(carId, limit)
     suspend fun pageAfterByCar(carId: String, beforeTs: Long, beforeId: String, limit: Int): List<Expense> =
@@ -57,6 +83,10 @@ class ExpenseRepository(context: Context) {
 
     // Monthly totals
     fun observeMonthlyTotalsByCar(carId: String) = dao.observeMonthlyTotalsByCar(carId)
+}
+
+class VoiceExpenseSaveException(val reason: Reason) : IllegalArgumentException() {
+    enum class Reason { INVALID_AMOUNT, CAR_UNAVAILABLE, CATEGORY_UNAVAILABLE, AGGREGATE_LIMIT }
 }
 
 class ExpenseCategoryRepository(context: Context) {

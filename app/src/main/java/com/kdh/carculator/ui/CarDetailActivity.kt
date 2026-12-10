@@ -264,8 +264,6 @@ class CarDetailActivity : BaseDrawerActivity() {
         }
 
         binding.tvHeader.text = "Car"
-
-        loadInitialExpenses()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -395,14 +393,32 @@ class CarDetailActivity : BaseDrawerActivity() {
     private fun loadInitialExpenses() {
         isLoading = true
         lifecycleScope.launch {
-            val page = expRepo.pageInitialByCar(carId, 10)
+            val page = expRepo.pageInitialByCar(carId, 10).toMutableList()
+            val savedId = intent.getStringExtra("savedExpenseId")
+            val saved = savedId?.let { expRepo.getById(it) }?.takeIf { it.carId == carId }
+            var lastPageSize = page.size
+            var savedLoaded = page.any { it.id == savedId }
+            while (saved != null && !savedLoaded && lastPageSize == 10) {
+                val last = page.last()
+                val next = expRepo.pageAfterByCar(carId, last.occurredAtEpochMs, last.id, 10)
+                page.addAll(next)
+                lastPageSize = next.size
+                savedLoaded = next.any { it.id == savedId }
+            }
             allRows = buildGrouped(page)
             expandedHeaders.clear()
+            saved?.let {
+                expandedHeaders += SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(it.occurredAtEpochMs))
+            }
             recomputeHeaderTotals()
-            expensesAdapter.submitList(computeVisibleRows())
+            val visibleRows = computeVisibleRows()
+            expensesAdapter.submitList(visibleRows) {
+                val position = visibleRows.indexOfFirst { it is ExpenseRow.Item && it.expense.id == savedId }
+                if (position >= 0) binding.recyclerExpenses.scrollToPosition(position)
+            }
             updateEmptyState()
             maybeLoadMoreToFill()
-            if (page.size < 10) reachedEnd = true
+            if (lastPageSize < 10) reachedEnd = true
             isLoading = false
         }
     }
