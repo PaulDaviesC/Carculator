@@ -41,10 +41,12 @@ object VoiceExpenseParser {
                     categoryWords.take(2) == listOf("cost", "of") -> categoryWords.drop(2)
                     categoryWords.lastOrNull() == "cost" -> categoryWords.dropLast(1)
                     else -> continue
-                }.joinToString(" ").takeIf { it.length <= 200 && it.isNotBlank() }
+                }.joinToString(" ")
                 val car = if (split == tail.size) null else tail.drop(split + 1)
-                    .joinToString(" ").takeIf { it.length <= 200 && it.isNotBlank() }
-                candidates += Candidate(amount, category, car)
+                    .joinToString(" ")
+                if (listOfNotNull(category, car).any { it.length > 200 && "add" in it.split(" ") }) continue
+                candidates += Candidate(amount, category.takeIf { it.length <= 200 && it.isNotBlank() },
+                    car?.takeIf { it.length <= 200 && it.isNotBlank() })
             }
         }
         return candidates.distinct()

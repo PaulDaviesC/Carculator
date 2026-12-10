@@ -41,7 +41,7 @@ class VoiceExpenseDraftTest {
         assertThat(resolve("add 5000 as cost of fuel for Etios",
             categories = listOf(fuel, fuel.copy(id = "long", name = "Fuel for Etios"))))
             .isEqualTo(VoiceExpenseDraft(500000, null, null))
-        assertThat(resolve("add 5000 as fuel cost for Etios and add 200 as fuel cost for Etios"))
+        assertThat(resolve("add 5000 as fuel cost for Etios ${"and ".repeat(60)}add 200 as fuel cost for Etios"))
             .isEqualTo(VoiceExpenseDraft(null, null, null))
     }
 
