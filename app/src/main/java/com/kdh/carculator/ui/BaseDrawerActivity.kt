@@ -29,11 +29,14 @@ abstract class BaseDrawerActivity : AppCompatActivity() {
         super.setContentView(baseBinding.root)
         setSupportActionBar(baseBinding.toolbar)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        ViewCompat.setOnApplyWindowInsetsListener(baseBinding.root) { view, insets ->
+        // DrawerLayout lays children out by their margins and ignores its own padding, so the
+        // insets must pad the content wrapper. Padding the DrawerLayout left the toolbar (and its
+        // voice action) under the status bar. Insets are passed on so NavigationView can apply them.
+        ViewCompat.setOnApplyWindowInsetsListener(baseBinding.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            WindowInsetsCompat.CONSUMED
+            baseBinding.contentRoot.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            insets
         }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = getString(R.string.app_name)
