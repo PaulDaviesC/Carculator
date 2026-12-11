@@ -3,7 +3,7 @@ package com.kdh.carculator.repo
 import com.google.common.truth.Truth.assertThat
 import com.kdh.carculator.VoiceTestDatabase
 import com.kdh.carculator.data.entity.OdometerLog
-import com.kdh.carculator.voice.OdometerPlausibility
+import com.kdh.carculator.voice.OdometerPlausibility.Reason
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
@@ -37,9 +37,9 @@ class VoiceOdometerSaveTest {
         runCatching { block() }.exceptionOrNull() as VoiceOdometerSaveException
 
     @Test fun retryWithTheSameDraftSavesOnce() = runBlocking {
-        val attempts = List(2) { async { repo.addVoice(reading("draft", 45_000), confirmed = false) } }.awaitAll()
+        val attempts = List(2) { async { repo.addVoice(reading("draft", 45_000), confirmed = emptySet()) } }.awaitAll()
         assertThat(attempts[0]).isEqualTo(attempts[1])
-        assertThat(repo.addVoice(reading("draft", 99_000), confirmed = true)).isEqualTo(attempts[0])
+        assertThat(repo.addVoice(reading("draft", 99_000), confirmed = Reason.entries.toSet())).isEqualTo(attempts[0])
         assertThat(repo.observeForCar(fixture.car.id).first()).containsExactly(attempts[0])
         assertThat(repo.getById("draft")!!.source).isEqualTo("VOICE")
     }
@@ -48,26 +48,42 @@ class VoiceOdometerSaveTest {
         repo.add(reading("old", 45_000, now - 30 * day, "USER"))
         // Reviewed as plausible; then a manual 60,000 km reading is added before Save.
         repo.add(reading("manual", 60_000, now - day, "USER"))
-        val error = failure { repo.addVoice(reading("draft", 50_000), confirmed = false) }
+        val error = failure { repo.addVoice(reading("draft", 50_000), confirmed = emptySet()) }
         assertThat(error.reason).isEqualTo(VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION)
-        assertThat(error.plausibility).containsExactly(OdometerPlausibility.Reason.BELOW_HIGHEST)
+        assertThat(error.plausibility).containsExactly(Reason.BELOW_HIGHEST)
         assertThat(repo.getById("draft")).isNull()
-        assertThat(repo.addVoice(reading("draft", 50_000), confirmed = true).readingMeters).isEqualTo(50_000_000L)
+        assertThat(repo.addVoice(reading("draft", 50_000), confirmed = setOf(Reason.BELOW_HIGHEST)).readingMeters)
+            .isEqualTo(50_000_000L)
+    }
+
+    @Test fun aConfirmationCoversOnlyTheReasonsTheUserSaw() = runBlocking {
+        repo.add(reading("old", 45_000, now - day / 2, "USER"))
+        // Reviewed and confirmed as a daily jump; then a manual 120,000 km reading is added before Save.
+        repo.add(reading("manual", 120_000, now - day / 4, "USER"))
+        val error = failure { repo.addVoice(reading("draft", 100_000), confirmed = setOf(Reason.DAILY_JUMP)) }
+        assertThat(error.reason).isEqualTo(VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION)
+        assertThat(error.plausibility).containsExactly(Reason.BELOW_HIGHEST)
+        assertThat(repo.getById("draft")).isNull()
+        // A confirmation that covers every reason found, and more, saves.
+        val saved = repo.addVoice(reading("draft", 100_000), confirmed = setOf(Reason.BELOW_HIGHEST, Reason.DAILY_JUMP))
+        assertThat(saved.readingMeters).isEqualTo(100_000_000L)
     }
 
     @Test fun sameDayMishearingNeedsConfirmationAndConfirmedSaves() = runBlocking {
         repo.add(reading("old", 45_000, now - day / 2, "USER"))
-        val error = failure { repo.addVoice(reading("draft", 450_000), confirmed = false) }
-        assertThat(error.plausibility).containsExactly(OdometerPlausibility.Reason.DAILY_JUMP,
-            OdometerPlausibility.Reason.TEN_X)
-        assertThat(repo.addVoice(reading("draft", 450_000), confirmed = true).id).isEqualTo("draft")
+        val error = failure { repo.addVoice(reading("draft", 450_000), confirmed = emptySet()) }
+        assertThat(error.plausibility).containsExactly(Reason.DAILY_JUMP, Reason.TEN_X)
+        assertThat(failure { repo.addVoice(reading("draft", 450_000), confirmed = setOf(Reason.DAILY_JUMP)) }
+            .plausibility).containsExactly(Reason.DAILY_JUMP, Reason.TEN_X)
+        assertThat(repo.addVoice(reading("draft", 450_000), confirmed = setOf(Reason.DAILY_JUMP, Reason.TEN_X)).id)
+            .isEqualTo("draft")
     }
 
     @Test fun archivedCarAndOutOfRangeReadingsAreRejected() = runBlocking {
-        assertThat(failure { repo.addVoice(reading("big", 2_000_001), confirmed = true) }.reason)
+        assertThat(failure { repo.addVoice(reading("big", 2_000_001), confirmed = Reason.entries.toSet()) }.reason)
             .isEqualTo(VoiceOdometerSaveException.Reason.INVALID_READING)
         fixture.db.carDao().update(fixture.car.copy(archivedAtEpochMs = now))
-        assertThat(failure { repo.addVoice(reading("draft", 45_000), confirmed = true) }.reason)
+        assertThat(failure { repo.addVoice(reading("draft", 45_000), confirmed = Reason.entries.toSet()) }.reason)
             .isEqualTo(VoiceOdometerSaveException.Reason.CAR_UNAVAILABLE)
         assertThat(repo.observeForCar(fixture.car.id).first()).isEmpty()
     }

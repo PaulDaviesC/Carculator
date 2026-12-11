@@ -40,10 +40,14 @@ class OdometerRepository(context: Context) {
     fun observeTotalDistance(carId: String): Flow<Long> = dao.observeTotalDistanceMeters(carId).map { it ?: 0L }
 
     /**
-     * Saves a reviewed voice reading once. A retry with the same draft id returns the saved row; the
-     * plausibility gate runs again here so a reading added meanwhile is taken into account.
+     * Saves a reviewed voice reading once. A retry with the same draft id returns the saved row.
+     * [confirmed] holds the plausibility reasons the user saw and confirmed. The gate runs again here,
+     * so a reading added meanwhile is taken into account: any reason outside [confirmed] blocks the save.
      */
-    suspend fun addVoice(log: OdometerLog, confirmed: Boolean): OdometerLog = db.withTransaction {
+    suspend fun addVoice(
+        log: OdometerLog,
+        confirmed: Set<OdometerPlausibility.Reason>
+    ): OdometerLog = db.withTransaction {
         dao.getById(log.id)?.let { return@withTransaction it }
         if (log.readingMeters !in 0..VoiceDistance.MAX_METERS) {
             throw VoiceOdometerSaveException(VoiceOdometerSaveException.Reason.INVALID_READING)
@@ -54,7 +58,7 @@ class OdometerRepository(context: Context) {
         }
         val verdict = OdometerPlausibility.check(log.readingMeters, log.readingAtEpochMs,
             dao.getHighestForCar(log.carId), car)
-        if (verdict is OdometerPlausibility.Verdict.NeedsConfirmation && !confirmed) {
+        if (verdict is OdometerPlausibility.Verdict.NeedsConfirmation && !confirmed.containsAll(verdict.reasons)) {
             throw VoiceOdometerSaveException(VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION, verdict.reasons)
         }
         dao.insert(log)

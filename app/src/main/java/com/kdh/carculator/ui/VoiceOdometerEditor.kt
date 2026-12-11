@@ -315,12 +315,15 @@ internal class VoiceOdometerEditor(
         val meters = meters() ?: return
         val selectedCar = carId ?: return
         val log = OdometerLog(draftId, selectedCar, meters, readingAt, "VOICE", null, readingAt)
+        // The tick confirms only the reasons on screen; the Save transaction blocks any other.
+        val confirmed = (verdict as? OdometerPlausibility.Verdict.NeedsConfirmation)?.reasons
+            ?.takeIf { binding.cbConfirmImplausible.isChecked }.orEmpty()
         saving = true
         notice = null
         updateSave()
         activity.lifecycleScope.launch {
             try {
-                navigate(repo.addVoice(log, binding.cbConfirmImplausible.isChecked))
+                navigate(repo.addVoice(log, confirmed))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -332,6 +335,8 @@ internal class VoiceOdometerEditor(
                 }
                 showStatus()
                 if ((e as? VoiceOdometerSaveException)?.reason == VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION) {
+                    // The user must see the new reasons and confirm again.
+                    resetConfirmation()
                     loadHighest()
                 }
             } finally {

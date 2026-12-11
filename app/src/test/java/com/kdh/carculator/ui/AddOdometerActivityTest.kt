@@ -100,6 +100,33 @@ class AddOdometerActivityTest {
         assertThat(rows().map { it.id }).containsExactly("old")
     }
 
+    @Test fun aConfirmationCoversOnlyTheReasonsItShowed() {
+        val now = System.currentTimeMillis()
+        val dao = fixture.db.odometerLogDao()
+        runBlocking { dao.insert(OdometerLog("old", fixture.car.id, 45_000_000L, now - 3_600_000L, "USER", null, now)) }
+        val controller = open("odometer 100000 km for Etios")
+        val form = binding(controller)
+        fixture.await { form.cbConfirmImplausible.visibility == View.VISIBLE }
+        assertThat(form.tvImplausible.text.toString()).contains("1,500 km per day")
+        form.cbConfirmImplausible.isChecked = true
+        // Before Save, a manual reading makes the value lower than the highest: a reason never shown.
+        val manual = OdometerLog("manual", fixture.car.id, 120_000_000L, now - 60_000L, "USER", null, now)
+        runBlocking { dao.insert(manual) }
+        form.btnSave.performClick()
+        fixture.await { form.tvHighest.text.contains("120,000 km") }
+        assertThat(form.tvVoiceStatus.text.toString())
+            .contains(fixture.context.getString(R.string.odometer_changed_confirm))
+        assertThat(form.tvImplausible.text.toString()).contains("lower than the highest reading")
+        assertThat(form.tvImplausible.text.toString()).doesNotContain("1,500 km per day")
+        assertThat(form.cbConfirmImplausible.isChecked).isFalse()
+        assertThat(form.btnSave.isEnabled).isFalse()
+        assertThat(rows().map { it.id }).containsExactly("old", "manual")
+        form.cbConfirmImplausible.isChecked = true
+        form.btnSave.performClick()
+        fixture.await { controller.get().isFinishing }
+        assertThat(rows()).hasSize(3)
+    }
+
     @Test fun chooserPickKeepsBareNumberAsChipAndRestoreKeepsEdits() {
         val controller = open("add 5000 for my Etios car")
         var form = binding(controller)
