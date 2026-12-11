@@ -10,6 +10,7 @@
         android:theme="@style/Theme.KDH">
         <activity android:name=".ui.AddExpenseActivity" android:exported="false" />
         <activity android:name=".ui.AddOdometerActivity" android:exported="false" />
+        <activity android:name=".ui.OdometerHistoryActivity" android:exported="false" />
         <activity android:name=".ui.AddCarActivity" android:exported="false" />
         <activity android:name=".ui.CarDetailActivity" android:exported="false" />
         <activity android:name=".ui.ExpenseListActivity" android:exported="false" />

@@ -30,23 +30,42 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
-import com.kdh.carculator.util.VoiceExpenseParser
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.kdh.carculator.voice.IntentId
+import com.kdh.carculator.voice.Route
+import com.kdh.carculator.voice.UnsupportedReason
+import com.kdh.carculator.voice.VoiceCatalog
+import com.kdh.carculator.voice.VoiceInterpreter
+import com.kdh.carculator.voice.VoiceNormalizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 
 class MainActivity : BaseDrawerActivity() {
     private var pendingVoiceId: String? = null
+    private var voiceDraftId: String? = null
+    private var voiceHypotheses: ArrayList<String>? = null
+    /** [ROUTE_CHOOSE] or "unsupported:<reason>" while its dialog is open; null while routing. */
+    private var voiceRoute: String? = null
+    private var voiceDialog: AlertDialog? = null
+    private var routingJob: Job? = null
     private var explainingVoice = false
     private val recognizeSpeech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val draftId = pendingVoiceId
         pendingVoiceId = null
         invalidateOptionsMenu()
         if (draftId != null && result.resultCode == RESULT_OK) {
-            val text = try {
-                result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            val hypotheses = try {
+                boundedHypotheses(result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS))
             } catch (_: RuntimeException) {
                 null
             }
-            if (!text.isNullOrBlank() && text.length <= VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH) {
-                startActivity(AddExpenseActivity.voiceIntent(this, draftId, text))
+            if (hypotheses != null) {
+                // Consumed once: from here the draft lives only in this activity's saved state.
+                voiceDraftId = draftId
+                voiceHypotheses = hypotheses
+                voiceRoute = null
+                invalidateOptionsMenu()
+                routeVoice()
             } else {
                 Toast.makeText(this, R.string.voice_no_result, Toast.LENGTH_LONG).show()
             }
@@ -71,6 +90,9 @@ class MainActivity : BaseDrawerActivity() {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
         pendingVoiceId = savedInstanceState?.getString("pendingVoiceId")
+        voiceDraftId = savedInstanceState?.getString("voiceDraftId")
+        voiceHypotheses = savedInstanceState?.getStringArrayList("voiceHypotheses")
+        voiceRoute = savedInstanceState?.getString("voiceRoute")
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -78,6 +100,9 @@ class MainActivity : BaseDrawerActivity() {
         expRepo = ExpenseRepository(this)
         settingsRepo = SettingsRepository(this)
         binding.recyclerCars.adapter = adapter
+        if (voiceDraftId != null && voiceHypotheses != null) {
+            if (voiceRoute == null) routeVoice() else showVoiceDialog()
+        }
 
         binding.fabAddCar.setOnClickListener {
             startActivity(Intent(this, AddCarActivity::class.java))
@@ -116,13 +141,13 @@ class MainActivity : BaseDrawerActivity() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-        menu.findItem(R.id.action_voice_expense)?.isEnabled = pendingVoiceId == null && !explainingVoice
+        menu.findItem(R.id.action_voice_expense)?.isEnabled = voiceIdle()
         return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         R.id.action_voice_expense -> {
-            if (pendingVoiceId == null && !explainingVoice) {
+            if (voiceIdle()) {
                 val prefs = getSharedPreferences("voice_entry", MODE_PRIVATE)
                 if (prefs.getBoolean("provider_explained", false)) {
                     launchRecognition()
@@ -130,7 +155,7 @@ class MainActivity : BaseDrawerActivity() {
                     explainingVoice = true
                     invalidateOptionsMenu()
                     AlertDialog.Builder(this)
-                        .setTitle(R.string.voice_add_expense)
+                        .setTitle(R.string.voice_action)
                         .setMessage(R.string.voice_provider_explanation)
                         .setPositiveButton(R.string.voice_continue) { _, _ ->
                             prefs.edit().putBoolean("provider_explained", true).apply()
@@ -160,7 +185,7 @@ class MainActivity : BaseDrawerActivity() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, VoiceInterpreter.MAX_HYPOTHESES)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_example))
         try {
             recognizeSpeech.launch(intent)
@@ -177,9 +202,104 @@ class MainActivity : BaseDrawerActivity() {
         Toast.makeText(this, R.string.voice_unavailable, Toast.LENGTH_LONG).show()
     }
 
+    private fun voiceIdle() = pendingVoiceId == null && voiceDraftId == null && !explainingVoice
+
+    /** The first result must be usable; alternates are kept only if bounded. At most 5 in all. */
+    private fun boundedHypotheses(results: List<String?>?): ArrayList<String>? {
+        val first = results?.firstOrNull()
+        if (first.isNullOrBlank() || first.length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) return null
+        return ArrayList(listOf(first) + results.drop(1).filterNotNull()
+            .filter { it.isNotBlank() && it.length <= VoiceNormalizer.MAX_TRANSCRIPT_LENGTH }
+            .take(VoiceInterpreter.MAX_HYPOTHESES - 1))
+    }
+
+    /** Decide the action locally, then open it, ask which one, or explain why it is unsupported. */
+    private fun routeVoice() {
+        val hypotheses = voiceHypotheses ?: return
+        routingJob?.cancel()
+        routingJob = lifecycleScope.launch {
+            val catalog = try {
+                VoiceCatalog.load(this@MainActivity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                clearVoice()
+                Toast.makeText(this@MainActivity, R.string.voice_failed, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            when (val route = VoiceInterpreter.interpret(hypotheses, catalog).route) {
+                is Route.Intent -> openVoiceDestination(route.id)
+                is Route.Choose -> {
+                    voiceRoute = ROUTE_CHOOSE
+                    showVoiceDialog()
+                }
+                is Route.Unsupported -> {
+                    voiceRoute = ROUTE_UNSUPPORTED + route.reason.name
+                    showVoiceDialog()
+                }
+            }
+        }
+    }
+
+    private fun showVoiceDialog() {
+        val route = voiceRoute ?: return
+        voiceDialog?.dismiss()
+        val builder = MaterialAlertDialogBuilder(this)
+        if (route == ROUTE_CHOOSE) {
+            builder.setTitle(R.string.voice_choose_title)
+                .setItems(arrayOf(getString(R.string.voice_choose_expense), getString(R.string.voice_choose_odometer))) { _, which ->
+                    openVoiceDestination(if (which == 0) IntentId.ADD_EXPENSE else IntentId.ADD_ODOMETER_READING)
+                }
+        } else {
+            val reason = runCatching { UnsupportedReason.valueOf(route.removePrefix(ROUTE_UNSUPPORTED)) }
+                .getOrDefault(UnsupportedReason.NOTHING_FOUND)
+            builder.setTitle(R.string.voice_unsupported_title)
+                .setMessage(VoiceReviewUi.unsupportedMessage(this, reason) + "\n\n" + getString(R.string.voice_try_examples))
+                .setPositiveButton(R.string.voice_enter_manually) { _, _ -> openVoiceDestination(IntentId.ADD_EXPENSE) }
+        }
+        voiceDialog = builder
+            .setNegativeButton(R.string.cancel) { _, _ -> clearVoice() }
+            .setOnCancelListener { clearVoice() }
+            .show()
+    }
+
+    private fun openVoiceDestination(id: IntentId) {
+        val draftId = voiceDraftId ?: return
+        val hypotheses = voiceHypotheses ?: return
+        val destination = when (id) {
+            IntentId.ADD_EXPENSE -> AddExpenseActivity.voiceIntent(this, draftId, hypotheses)
+            IntentId.ADD_ODOMETER_READING -> AddOdometerActivity.voiceIntent(this, draftId, hypotheses)
+        }
+        clearVoice()
+        startActivity(destination)
+    }
+
+    private fun clearVoice() {
+        routingJob?.cancel()
+        voiceDraftId = null
+        voiceHypotheses = null
+        voiceRoute = null
+        voiceDialog = null
+        invalidateOptionsMenu()
+    }
+
+    override fun onDestroy() {
+        // Dismissing for recreation keeps the saved route, so the dialog comes back.
+        voiceDialog?.dismiss()
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pendingVoiceId", pendingVoiceId)
+        outState.putString("voiceDraftId", voiceDraftId)
+        outState.putStringArrayList("voiceHypotheses", voiceHypotheses)
+        outState.putString("voiceRoute", voiceRoute)
         super.onSaveInstanceState(outState)
+    }
+
+    private companion object {
+        const val ROUTE_CHOOSE = "choose"
+        const val ROUTE_UNSUPPORTED = "unsupported:"
     }
 }
 

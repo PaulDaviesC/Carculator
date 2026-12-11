@@ -43,14 +43,14 @@ class AddExpenseActivity : BaseDrawerActivity() {
 
         if (intent.getBooleanExtra(EXTRA_VOICE_MODE, false)) {
             val id = intent.getStringExtra(EXTRA_VOICE_ID)
-            val text = intent.getStringExtra(EXTRA_VOICE_TEXT)
+            val hypotheses = VoiceReviewUi.hypotheses(intent.getStringArrayListExtra(EXTRA_VOICE_HYPOTHESES),
+                intent.getStringExtra(EXTRA_VOICE_TEXT))
             val validId = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
-            if (!validId || text.isNullOrBlank() ||
-                text.length > com.kdh.carculator.util.VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH) {
+            if (!validId || hypotheses == null) {
                 finish()
                 return
             }
-            voiceEditor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, text,
+            voiceEditor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, hypotheses,
                 savedInstanceState?.getBundle("voiceEditor"))
             return
         }
@@ -229,11 +229,14 @@ class AddExpenseActivity : BaseDrawerActivity() {
         private const val EXTRA_VOICE_MODE = "voiceCreate"
         private const val EXTRA_VOICE_ID = "voiceDraftId"
         private const val EXTRA_VOICE_TEXT = "voiceText"
+        private const val EXTRA_VOICE_HYPOTHESES = "voiceHypotheses"
 
-        fun voiceIntent(context: Context, draftId: String, text: String): Intent =
+        /** [hypotheses] are the recognizer's results, best first; the first one is the transcript. */
+        fun voiceIntent(context: Context, draftId: String, hypotheses: List<String>): Intent =
             Intent(context, AddExpenseActivity::class.java)
                 .putExtra(EXTRA_VOICE_MODE, true)
                 .putExtra(EXTRA_VOICE_ID, draftId)
-                .putExtra(EXTRA_VOICE_TEXT, text)
+                .putExtra(EXTRA_VOICE_TEXT, hypotheses.first())
+                .putStringArrayListExtra(EXTRA_VOICE_HYPOTHESES, ArrayList(hypotheses))
     }
 }

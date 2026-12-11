@@ -19,8 +19,16 @@ import com.kdh.carculator.repo.ExpenseRepository
 import com.kdh.carculator.repo.SettingsRepository
 import com.kdh.carculator.repo.VoiceExpenseSaveException
 import com.kdh.carculator.util.Formatters
-import com.kdh.carculator.util.VoiceExpenseDraft
 import com.kdh.carculator.util.VoiceExpenseParser
+import com.kdh.carculator.voice.IntentId
+import com.kdh.carculator.voice.Interpretation
+import com.kdh.carculator.voice.Notice
+import com.kdh.carculator.voice.Route
+import com.kdh.carculator.voice.Slot
+import com.kdh.carculator.voice.VoiceCatalog
+import com.kdh.carculator.voice.VoiceCommand
+import com.kdh.carculator.voice.VoiceInterpreter
+import com.kdh.carculator.data.DistanceUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -33,9 +41,14 @@ internal class VoiceExpenseEditor(
     private val repo: ExpenseRepository,
     private val categoriesRepo: ExpenseCategoryRepository,
     private val draftId: String,
-    private val transcript: String,
+    private val hypotheses: List<String>,
     state: Bundle?
 ) {
+    private val transcript = hypotheses[0]
+    private var interpretation: Interpretation? = null
+    private val usedChips = state?.getStringArrayList("usedChips")?.toMutableSet() ?: mutableSetOf()
+    private var pendingOdometer = state?.getBoolean("pendingOdometer") ?: false
+    private var odometerDraftId = state?.getString("odometerDraftId")
     private var cars = emptyList<Car>()
     private var categories = emptyList<ExpenseCategory>()
     private var carId = state?.getString("carId")
@@ -78,7 +91,16 @@ internal class VoiceExpenseEditor(
                 showDate()
             }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
         }
-        binding.btnCancel.setOnClickListener { activity.finish() }
+        binding.btnCancel.setOnClickListener {
+            if (pendingOdometer) activity.startActivity(odometerIntent())
+            activity.finish()
+        }
+        binding.btnVoiceOdometer.setOnClickListener {
+            pendingOdometer = true
+            if (odometerDraftId == null) odometerDraftId = java.util.UUID.randomUUID().toString()
+            showStatus()
+        }
+        VoiceReviewUi.bindDebug(activity, binding.voiceDebug, transcript) { interpretation?.trace() }
         binding.btnSave.setOnClickListener { save() }
         binding.btnVoiceRetry.setOnClickListener { loadDraft() }
         updateSave()
@@ -93,17 +115,20 @@ internal class VoiceExpenseEditor(
                     navigate(it)
                     return@launch
                 }
-                SettingsRepository(activity).get()
+                val unit = SettingsRepository(activity).get()?.distanceUnit ?: DistanceUnit.KM
                 combine(CarRepository(activity).observeCars(), categoriesRepo.observeActive()) { allCars, allCategories ->
-                    allCars.filter { it.archivedAtEpochMs == null } to allCategories.filterNot { it.isDeleted }
-                }.collect { (newCars, newCategories) ->
-                    cars = newCars
-                    categories = newCategories
+                    VoiceCatalog.of(allCars, allCategories, unit)
+                }.collect { catalog ->
+                    cars = catalog.cars
+                    categories = catalog.categories
+                    val result = VoiceInterpreter.interpret(hypotheses, catalog)
+                    interpretation = result
+                    val command = result.commandFor(IntentId.ADD_EXPENSE) as VoiceCommand.AddExpense?
                     if (!initialized) {
-                        val draft = VoiceExpenseDraft.resolve(transcript, cars, categories)
-                        carId = draft.carId
-                        categoryId = draft.categoryId
-                        binding.etAmountMinor.setText(draft.amountMinor?.let {
+                        // One-time prefill with resolved values only; suggestions stay chips.
+                        carId = (command?.car as? Slot.Resolved)?.value
+                        categoryId = (command?.category as? Slot.Resolved)?.value
+                        binding.etAmountMinor.setText((command?.amountMinor as? Slot.Resolved)?.value?.let {
                             BigDecimal.valueOf(it, 2).toPlainString()
                         }.orEmpty())
                         initialized = true
@@ -119,11 +144,9 @@ internal class VoiceExpenseEditor(
                     binding.spCategory.setSelection(categories.indexOfFirst { it.id == categoryId } + 1)
                     bindingChoices = false
                     loaded = true
-                    binding.tvVoiceStatus.setText(when {
-                        cars.isEmpty() -> R.string.voice_empty_cars
-                        categories.isEmpty() -> R.string.voice_empty_categories
-                        else -> R.string.voice_review
-                    })
+                    showChips(command)
+                    showStatus()
+                    VoiceReviewUi.refreshDebug(binding.voiceDebug, result.trace())
                     updateSave()
                 }
             } catch (e: CancellationException) {
@@ -135,6 +158,55 @@ internal class VoiceExpenseEditor(
                 binding.btnVoiceRetry.visibility = View.VISIBLE
             }
         }
+    }
+
+    /** Chips for suggested values; recomputed on every load, never applied until tapped. */
+    private fun showChips(command: VoiceCommand.AddExpense?) {
+        binding.cgVoiceSuggestions.removeAllViews()
+        binding.cgVoiceSuggestions.visibility = View.GONE
+        val car = (command?.car as? Slot.Suggested)?.value?.let { id -> cars.firstOrNull { it.id == id } }
+        if (car != null && carId == null && "car" !in usedChips) {
+            VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
+                activity.getString(R.string.voice_chip_car, VoiceReviewUi.carLabel(activity, car))) {
+                usedChips += "car"
+                carId = car.id
+                binding.spVoiceCar.setSelection(cars.indexOf(car) + 1)
+                updateSave()
+            }
+        }
+        val amount = (command?.amountMinor as? Slot.Suggested)?.value?.let { BigDecimal.valueOf(it, 2).toPlainString() }
+        if (amount != null && binding.etAmountMinor.text.isNullOrEmpty() && "amount" !in usedChips) {
+            VoiceReviewUi.addChip(binding.cgVoiceSuggestions, activity.getString(R.string.voice_chip_amount, amount)) {
+                usedChips += "amount"
+                binding.etAmountMinor.setText(amount)
+            }
+        }
+    }
+
+    private fun showStatus() {
+        val result = interpretation
+        val parts = mutableListOf(when {
+            cars.isEmpty() -> activity.getString(R.string.voice_empty_cars)
+            categories.isEmpty() -> activity.getString(R.string.voice_empty_categories)
+            result?.route is Route.Unsupported -> activity.getString(R.string.voice_unsupported_banner,
+                VoiceReviewUi.unsupportedMessage(activity, (result.route as Route.Unsupported).reason))
+            else -> activity.getString(R.string.voice_review)
+        })
+        val notices = result?.notices.orEmpty()
+        if (Notice.DATE_SET_TO_NOW in notices) parts += activity.getString(R.string.voice_date_set_to_now)
+        val heard = result?.analysis?.distances?.singleOrNull()
+        val offerOdometer = Notice.DISTANCE_NOT_SAVED in notices && heard != null
+        if (offerOdometer) {
+            parts += activity.getString(R.string.voice_distance_not_saved, VoiceReviewUi.spokenDistance(heard!!))
+            if (pendingOdometer) parts += activity.getString(R.string.voice_odometer_after)
+        }
+        binding.btnVoiceOdometer.visibility = if (offerOdometer && !pendingOdometer) View.VISIBLE else View.GONE
+        binding.tvVoiceStatus.text = parts.joinToString("\n\n")
+    }
+
+    private fun odometerIntent(): Intent {
+        val id = odometerDraftId ?: java.util.UUID.randomUUID().toString().also { odometerDraftId = it }
+        return AddOdometerActivity.voiceIntent(activity, id, hypotheses)
     }
 
     private fun adapter(labels: List<String>) =
@@ -182,6 +254,9 @@ internal class VoiceExpenseEditor(
         putString("vendor", binding.etVendor.text.toString())
         putString("notes", binding.etNotes.text.toString())
         putString("odometer", binding.etOdometerMeters.text.toString())
+        putStringArrayList("usedChips", ArrayList(usedChips))
+        putBoolean("pendingOdometer", pendingOdometer)
+        putString("odometerDraftId", odometerDraftId)
     }
 
     private fun save() {
@@ -221,9 +296,12 @@ internal class VoiceExpenseEditor(
         if (completed) return
         completed = true
         updateSave()
-        activity.startActivity(Intent(activity, CarDetailActivity::class.java)
+        val carPage = Intent(activity, CarDetailActivity::class.java)
             .putExtra("carId", expense.carId).putExtra("savedExpenseId", expense.id)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // The heard distance becomes its own odometer draft only after this expense is closed.
+        if (pendingOdometer) activity.startActivities(arrayOf(carPage, odometerIntent()))
+        else activity.startActivity(carPage)
         activity.finish()
     }
 }

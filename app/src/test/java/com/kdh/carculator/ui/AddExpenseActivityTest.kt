@@ -39,7 +39,7 @@ class AddExpenseActivityTest {
     private fun open(text: String = "Please add rupees 5000 as cost of fuel for Etios",
         id: String = UUID.randomUUID().toString()): ActivityController<AddExpenseActivity> {
         val controller = Robolectric.buildActivity(AddExpenseActivity::class.java,
-            AddExpenseActivity.voiceIntent(fixture.context, id, text)).setup()
+            AddExpenseActivity.voiceIntent(fixture.context, id, listOf(text))).setup()
         controllers += controller
         fixture.await { binding(controller).spCategory.adapter != null || controller.get().isFinishing }
         return controller
@@ -209,7 +209,7 @@ class AddExpenseActivityTest {
         sql.execSQL("DROP TABLE expense")
         val controller = Robolectric.buildActivity(AddExpenseActivity::class.java,
             AddExpenseActivity.voiceIntent(fixture.context, UUID.randomUUID().toString(),
-                "add 5000 as fuel cost for Etios")).setup()
+                listOf("add 5000 as fuel cost for Etios"))).setup()
         controllers += controller
         val form = binding(controller)
         fixture.await { form.btnVoiceRetry.visibility == View.VISIBLE }
@@ -254,5 +254,66 @@ class AddExpenseActivityTest {
         editForm.etAmountMinor.setText("15.00")
         editForm.btnSave.performClick()
         fixture.await { rows().single().amountMinor == 1500L }
+    }
+    @Test fun suggestionChipsChangeNothingUntilTapped() {
+        val controller = open("Please just put 5000 fuel Etios")
+        val form = binding(controller)
+        fixture.await { form.cgVoiceSuggestions.childCount == 1 }
+        assertThat(form.etAmountMinor.text.toString()).isEqualTo("5000.00")
+        assertThat(form.spVoiceCar.selectedItemPosition).isEqualTo(0)
+        assertThat(form.btnSave.isEnabled).isFalse()
+        val chip = form.cgVoiceSuggestions.getChildAt(0) as com.google.android.material.chip.Chip
+        assertThat(chip.text.toString()).contains("TEST-01")
+        chip.performClick()
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.spVoiceCar.selectedItem.toString()).contains("TEST-01")
+        controller.recreate()
+        val restored = binding(controller)
+        fixture.await { restored.btnSave.isEnabled }
+        assertThat(restored.cgVoiceSuggestions.childCount).isEqualTo(0)
+        assertThat(rows()).isEmpty()
+    }
+
+    @Test fun unsupportedSpeechOpensAnEmptyFormWithItsReason() {
+        val form = binding(open("delete the fuel expense"))
+        fixture.await { form.tvVoiceStatus.text.contains("Fill in the fields yourself") }
+        assertThat(form.etAmountMinor.text.toString()).isEmpty()
+        assertThat(form.spVoiceCar.selectedItemPosition).isEqualTo(0)
+        assertThat(form.spCategory.selectedItemPosition).isEqualTo(0)
+    }
+
+    @Test fun heardDistanceIsNotSavedAndCanFollowAsItsOwnOdometerDraft() {
+        val controller = open("fuel 3000 rupees for Etios odometer 45000 yesterday")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.etOdometerMeters.text.toString()).isEmpty()
+        assertThat(form.tvVoiceStatus.text.toString()).contains("Heard 45,000 km — not saved")
+        assertThat(form.tvVoiceStatus.text.toString()).contains("set to now")
+        form.btnVoiceOdometer.performClick()
+        assertThat(form.btnVoiceOdometer.visibility).isEqualTo(View.GONE)
+        assertThat(form.tvVoiceStatus.text.toString()).contains("opens after you save")
+        form.btnSave.performClick()
+        fixture.await { controller.get().isFinishing }
+        // Robolectric returns the most recent start first: the odometer draft sits on top of the car page.
+        val started = generateSequence { shadowOf(controller.get()).nextStartedActivity }.toList()
+        assertThat(started.map { it.component!!.className })
+            .containsExactly(AddOdometerActivity::class.java.name, CarDetailActivity::class.java.name).inOrder()
+        assertThat(started[0].getStringArrayListExtra("voiceHypotheses"))
+            .containsExactly("fuel 3000 rupees for Etios odometer 45000 yesterday")
+        assertThat(rows().single().odometerAtMeters).isNull()
+    }
+
+    @Test fun debugPanelIsOptInAndCopyMarksTheClipSensitive() {
+        val form = binding(open())
+        fixture.await { form.btnSave.isEnabled }
+        val panel = form.voiceDebug
+        assertThat(panel.root.visibility).isEqualTo(View.VISIBLE)
+        assertThat(panel.tvVoiceDebug.visibility).isEqualTo(View.GONE)
+        panel.swVoiceDebug.isChecked = true
+        assertThat(panel.tvVoiceDebug.text.toString()).contains("route: Intent(id=ADD_EXPENSE)")
+        panel.btnCopyTranscript.performClick()
+        val clip = fixture.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertThat(clip.getItemAt(0).text.toString()).isEqualTo("Please add rupees 5000 as cost of fuel for Etios")
+        assertThat(clip.description.extras!!.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE)).isTrue()
     }
 }

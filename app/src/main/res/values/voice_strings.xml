@@ -1,9 +1,9 @@
 <resources>
-    <string name="voice_add_expense">Add expense by voice</string>
+    <string name="voice_action">Add by voice</string>
     <string name="voice_continue">Continue</string>
     <string name="voice_provider_explanation">Your speech provider records and transcribes your request. It may process speech online under its own terms. Carculator does not record audio. Review all fields before saving.</string>
-    <string name="voice_example">Please add rupees 5000 as cost of fuel for Etios</string>
-    <string name="voice_no_result">No usable speech result. Try again or add the expense manually.</string>
+    <string name="voice_example">Say an expense or an odometer reading, for example “Add 5000 for fuel for Etios” or “Odometer 45,000 km for Etios”.</string>
+    <string name="voice_no_result">No usable speech result. Try again or add the entry manually.</string>
     <string name="voice_unavailable">Speech recognition is unavailable or not permitted. You can still add expenses manually.</string>
     <string name="voice_transcript">Recognized text: %1$s</string>
     <string name="voice_review">Review the recognized text and every field. Choose any missing car or category and enter an INR amount. Nothing is saved until you tap Save.</string>
@@ -22,4 +22,59 @@
     <string name="voice_car_unavailable">This car is no longer active. Choose another car.</string>
     <string name="voice_category_unavailable">This category is no longer active. Choose another category.</string>
     <string name="voice_aggregate_limit">This amount exceeds the safe total for this car. Reduce it or choose the correct car. Nothing was saved.</string>
+    <!-- v2: routing, suggestions and notices -->
+    <string name="voice_choose_title">What would you like to add?</string>
+    <string name="voice_choose_expense">Expense</string>
+    <string name="voice_choose_odometer">Odometer reading</string>
+    <string name="voice_unsupported_title">Couldn’t understand that</string>
+    <string name="voice_unsupported_edit">Voice can add an expense or an odometer reading. To change, delete or look up entries, use the app’s screens.</string>
+    <string name="voice_unsupported_income">Refunds and money received can’t be added by voice.</string>
+    <string name="voice_unsupported_efficiency">That sounds like fuel efficiency, such as 18 km per litre, not an odometer reading. Carculator works out cost per distance from your readings.</string>
+    <string name="voice_unsupported_multi">Say one thing at a time: one expense or one odometer reading.</string>
+    <string name="voice_unsupported_nothing">No car, amount, category or reading was recognized.</string>
+    <string name="voice_try_examples">Try: “Add 5000 for fuel for Etios” or “Odometer 45,000 km for Etios”.</string>
+    <string name="voice_enter_manually">Enter manually</string>
+    <string name="voice_unsupported_banner">%1$s Fill in the fields yourself, or cancel.</string>
+    <string name="voice_date_set_to_now">You mentioned a date. The date is set to now — check it before saving.</string>
+    <string name="voice_distance_not_saved">Heard %1$s — not saved with this expense.</string>
+    <string name="voice_add_as_odometer">Add as odometer reading</string>
+    <string name="voice_odometer_after">The odometer reading opens after you save or cancel this expense.</string>
+    <string name="voice_suggestions">Suggestions</string>
+    <string name="voice_chip_car">Did you mean %1$s?</string>
+    <string name="voice_chip_amount">Use INR %1$s?</string>
+    <string name="voice_chip_distance">Use %1$s?</string>
+    <string name="voice_debug_toggle">Show interpretation</string>
+    <string name="voice_copy_transcript">Copy transcript</string>
+    <string name="voice_copied">Transcript copied. Replace real names and registrations before sharing it.</string>
+
+    <!-- v2: odometer reading by voice -->
+    <string name="odometer_voice_title">Odometer reading</string>
+    <string name="odometer_voice_review">Review the car and reading. Nothing is saved until you tap Save.</string>
+    <string name="odometer_reading_hint">Reading</string>
+    <string name="odometer_empty_cars">No active cars. Cancel and add or restore a car from Home first.</string>
+    <string name="odometer_unit">Unit</string>
+    <string name="odometer_spoken">Heard: %1$s</string>
+    <string name="odometer_converted">Will be saved as %1$s</string>
+    <string name="odometer_highest">Highest reading: %1$s on %2$s</string>
+    <string name="odometer_no_readings">No readings yet for this car.</string>
+    <string name="odometer_invalid_reading">Enter a reading up to 2,000,000 km, with at most two decimal places.</string>
+    <string name="odometer_implausible">This reading looks unusual: %1$s.</string>
+    <string name="odometer_confirm_label">I checked this reading and it is correct</string>
+    <string name="odometer_reason_below_highest">it is lower than the highest reading</string>
+    <string name="odometer_reason_below_initial">it is lower than the car’s initial reading</string>
+    <string name="odometer_reason_daily_jump">it adds more than 1,500 km per day since the last reading</string>
+    <string name="odometer_reason_ten_x">it is ten times the last reading or more</string>
+    <string name="odometer_changed_confirm">Another reading was added meanwhile. Check this reading again.</string>
+
+    <!-- v2: odometer history -->
+    <string name="odometer_history">Odometer history</string>
+    <string name="odometer_history_short">History</string>
+    <string name="odometer_history_empty">No odometer readings yet.</string>
+    <string name="odometer_source_initial">Initial</string>
+    <string name="odometer_source_voice">Voice</string>
+    <string name="odometer_source_manual">Manual</string>
+    <string name="odometer_row_meta">%1$s · %2$s</string>
+    <string name="odometer_delete">Delete reading %1$s</string>
+    <string name="odometer_delete_confirm">Delete the reading %1$s from %2$s? This can’t be undone.</string>
+    <string name="odometer_delete_initial_confirm">Delete the initial reading %1$s? The Mileage card is worked out from your readings, so it will change. This can’t be undone.</string>
 </resources>

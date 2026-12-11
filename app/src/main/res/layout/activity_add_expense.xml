@@ -36,6 +36,24 @@
                 android:minHeight="48dp"
                 android:text="@string/voice_retry"
                 android:visibility="gone"/>
+            <Button
+                android:id="@+id/btnVoiceOdometer"
+                style="@style/Widget.KDH.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/voice_add_as_odometer"
+                android:visibility="gone"/>
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/cgVoiceSuggestions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:contentDescription="@string/voice_suggestions"
+                android:visibility="gone"/>
+            <include
+                android:id="@+id/voiceDebug"
+                layout="@layout/voice_debug_panel"/>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

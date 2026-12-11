@@ -8,7 +8,10 @@ import com.kdh.carculator.data.entity.Expense
 import com.kdh.carculator.data.entity.ExpenseCategory
 import com.kdh.carculator.data.entity.OdometerLog
 import com.kdh.carculator.data.entity.AppSettings
+import com.kdh.carculator.voice.OdometerPlausibility
+import com.kdh.carculator.voice.VoiceDistance
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.math.BigInteger
 
 class CarRepository(context: Context) {
@@ -30,6 +33,40 @@ class OdometerRepository(context: Context) {
     suspend fun add(log: OdometerLog) = dao.insert(log)
     suspend fun latest(carId: String) = dao.getLatestForCar(carId)
     suspend fun totalDistanceMeters(carId: String) = dao.getTotalDistanceMeters(carId) ?: 0L
+    suspend fun getById(id: String) = dao.getById(id)
+    suspend fun delete(log: OdometerLog) = dao.delete(log)
+    suspend fun highest(carId: String) = dao.getHighestForCar(carId)
+    fun observeLatest(carId: String): Flow<OdometerLog?> = dao.observeLatestForCar(carId)
+    fun observeTotalDistance(carId: String): Flow<Long> = dao.observeTotalDistanceMeters(carId).map { it ?: 0L }
+
+    /**
+     * Saves a reviewed voice reading once. A retry with the same draft id returns the saved row; the
+     * plausibility gate runs again here so a reading added meanwhile is taken into account.
+     */
+    suspend fun addVoice(log: OdometerLog, confirmed: Boolean): OdometerLog = db.withTransaction {
+        dao.getById(log.id)?.let { return@withTransaction it }
+        if (log.readingMeters !in 0..VoiceDistance.MAX_METERS) {
+            throw VoiceOdometerSaveException(VoiceOdometerSaveException.Reason.INVALID_READING)
+        }
+        val car = db.carDao().getById(log.carId)
+        if (car == null || car.archivedAtEpochMs != null) {
+            throw VoiceOdometerSaveException(VoiceOdometerSaveException.Reason.CAR_UNAVAILABLE)
+        }
+        val verdict = OdometerPlausibility.check(log.readingMeters, log.readingAtEpochMs,
+            dao.getHighestForCar(log.carId), car)
+        if (verdict is OdometerPlausibility.Verdict.NeedsConfirmation && !confirmed) {
+            throw VoiceOdometerSaveException(VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION, verdict.reasons)
+        }
+        dao.insert(log)
+        log
+    }
+}
+
+class VoiceOdometerSaveException(
+    val reason: Reason,
+    val plausibility: Set<OdometerPlausibility.Reason> = emptySet()
+) : IllegalArgumentException() {
+    enum class Reason { INVALID_READING, CAR_UNAVAILABLE, NEEDS_CONFIRMATION }
 }
 
 class ExpenseRepository(context: Context) {
