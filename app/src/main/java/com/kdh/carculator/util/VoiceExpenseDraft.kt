@@ -1,39 +1,24 @@
 package com.kdh.carculator.util
 
+import com.kdh.carculator.data.DistanceUnit
 import com.kdh.carculator.data.entity.Car
 import com.kdh.carculator.data.entity.ExpenseCategory
+import com.kdh.carculator.voice.IntentId
+import com.kdh.carculator.voice.VoiceCatalog
+import com.kdh.carculator.voice.VoiceCommand
+import com.kdh.carculator.voice.VoiceInterpreter
+import com.kdh.carculator.voice.resolvedValue
 
+/** The expense fields a sentence resolves outright. Suggestions and conflicts are left out. */
 data class VoiceExpenseDraft(val amountMinor: Long?, val carId: String?, val categoryId: String?) {
     companion object {
         fun resolve(text: String, cars: List<Car>, categories: List<ExpenseCategory>): VoiceExpenseDraft {
-            val activeCars = cars.filter { it.archivedAtEpochMs == null }
-            val activeCategories = categories.filterNot { it.isDeleted }
-            fun categoryMatches(name: String?) = activeCategories.filter {
-                name != null && VoiceExpenseParser.normalize(it.name) == VoiceExpenseParser.normalize(name)
-            }
-            fun carMatches(name: String?) = activeCars.filter {
-                name != null && (it.name?.let(VoiceExpenseParser::normalize) == VoiceExpenseParser.normalize(name) ||
-                    registration(it.registrationNumber) == registration(name))
-            }
-            val candidates = VoiceExpenseParser.parse(text).filter { candidate ->
-                !(candidate.category?.split(" ")?.contains("add") == true &&
-                    categoryMatches(candidate.category).isEmpty()) &&
-                    !(candidate.car?.split(" ")?.contains("add") == true &&
-                        carMatches(candidate.car).isEmpty())
-            }
-            val hasKnownExplicitCategory = candidates.any { it.car != null && categoryMatches(it.category).isNotEmpty() }
-            val resolved = candidates.filterNot {
-                it.car == null && hasKnownExplicitCategory && categoryMatches(it.category).isEmpty()
-            }.map {
-                VoiceExpenseDraft(it.amountMinor, carMatches(it.car).singleOrNull()?.id,
-                    categoryMatches(it.category).singleOrNull()?.id)
-            }
-            fun <T> agreed(values: List<T?>): T? = values.distinct().singleOrNull()
-            return VoiceExpenseDraft(agreed(resolved.map { it.amountMinor }),
-                agreed(resolved.map { it.carId }), agreed(resolved.map { it.categoryId }))
+            val interpretation = VoiceInterpreter.interpret(listOf(text),
+                VoiceCatalog.of(cars, categories, DistanceUnit.KM))
+            val command = interpretation.commandFor(IntentId.ADD_EXPENSE) as? VoiceCommand.AddExpense
+                ?: return VoiceExpenseDraft(null, null, null)
+            return VoiceExpenseDraft(command.amountMinor.resolvedValue, command.car.resolvedValue,
+                command.category.resolvedValue)
         }
-
-        private fun registration(value: String) = VoiceExpenseParser.normalize(value)
-            .replace(" ", "").replace("-", "")
     }
 }
