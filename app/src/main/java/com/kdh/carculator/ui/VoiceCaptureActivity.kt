@@ -87,8 +87,9 @@ class VoiceCaptureActivity : AppCompatActivity() {
         override fun onResults(results: Bundle?) {
             if (closed) return
             recognizerActive = false
-            partial = null
-            val segment = addSegment(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))
+            // Final words replace the partial ones. An empty final result keeps the partial words.
+            val final = addSegment(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))
+            val segment = if (final == Segment.EMPTY) commitPartial() else final.also { partial = null }
             when {
                 segment == Segment.TOO_LONG || state == State.FINISHING -> deliver()
                 state == State.LISTENING -> continueAfter(heard = segment == Segment.ADDED)

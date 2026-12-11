@@ -111,6 +111,17 @@ class VoiceCaptureActivityTest {
         assertThat(delivered()).containsExactly("fuel 2000 for Etios")
     }
 
+    @Test fun anEmptyFinalResultKeepsThePartialWords() {
+        open()
+        recognizer().triggerOnPartialResults(bundle("add 300"))
+        heard("")
+        assertThat(text(R.id.tvCaptureTranscript)).isEqualTo("add 300")
+        recognizer().triggerOnPartialResults(bundle("for tolls"))
+        view(R.id.btnCaptureDone).performClick()
+        recognizer().triggerOnResults(bundle(""))
+        assertThat(delivered()).containsExactly("add 300 for tolls")
+    }
+
     @Test fun leavingTheScreenPausesAndListeningNeverRestartsByItself() {
         open()
         heard("add 300 for tolls")
