@@ -1,10 +1,267 @@
-# In-app voice expense entry
+# In-app voice commands (expenses, odometer readings)
 
 ## Summary and approval status
 
 Add a microphone action inside Carculator. The user opens the app, taps the action, speaks one expense, reviews an editable form, and taps **Save**. Use Android speech recognition for transcription and local deterministic parsing for expense fields. Support the requester's OnePlus CE3 Lite on Android 15 without AppFunctions or a Gemini connection.
 
-**Status: approved for implementation.** On 10 December 2026, the requester approved checker-converged revision [`4da09062`](https://github.com/PaulDaviesC/Carculator/blob/4da09062e4c3ef40e33088eff449254bc87e459e/docs/prd/assistant-add-expense.md). The chosen **"Add a microphone inside Carculator"** workflow replaces the earlier assistant-originated entry requirement. Approval and independent document review do not establish runtime, device, or safe-upgrade validation.
+**v1 status: approved and implemented.** On 10 December 2026, the requester approved checker-converged revision [`4da09062`](https://github.com/PaulDaviesC/Carculator/blob/4da09062e4c3ef40e33088eff449254bc87e459e/docs/prd/assistant-add-expense.md). The chosen **"Add a microphone inside Carculator"** workflow replaces the earlier assistant-originated entry requirement. Approval and independent document review do not establish runtime, device, or safe-upgrade validation.
+
+**v2 status: accepted for implementation.** On 11 December 2026 the requester confirmed the v2 design and asked for Phase 2 to be implemented; Phase 1a is implemented with it as its prerequisite, and Phase 1b waits for real transcripts. The section "v2 proposal: local voice command interpreter" replaces v1's fixed sentence templates with a local interpreter. The interpreter first decides the action (add an expense now; add an odometer reading next; more later), then extracts that action's fields. It came out of a three-round maker-checker review with two independent checkers. Where v2 changes a v1 rule, v2 now applies. The table "Changes to approved v1 rules" lists every v1 rule that v2 would change.
+
+## v2 proposal: local voice command interpreter
+
+### Why
+
+- On 10 December 2026, real speech on the requester's phone opened an empty draft.
+  - Example: "Add 5,000 as a cost of fuel for the car Etios" filled nothing. The single word "a" broke v1's template, so the valid amount was lost too.
+  - Google also mishears words: "add" was transcribed as "at" on the test emulator.
+  - The review screen showed the same generic text whether or not anything was understood.
+- The requester wants voice to cover more than expenses. The first addition is updating a car's odometer ("update mileage at 45,000 kilometer"). In Carculator the **Mileage** card's edit action adds an odometer reading, so "mileage" means the odometer here.
+- The design must be local, English-only, and extensible:
+  1. Decide the intended action.
+  2. Extract that action's data from the user's own cars and categories.
+
+### Decision
+
+- Use a deterministic, on-device interpreter. It:
+  - tags typed spans in the transcript against the user's own data;
+  - decides the action from evidence tiers;
+  - fills that action's fields;
+  - opens the action's private review screen with explicit **Save**.
+- It favours precision over recall. When unsure, it leaves a field empty, offers a one-tap suggestion, or asks which action. It never guesses.
+- It adds no ML runtime, LLM SDK, network call, permission, or schema change.
+- If intents later multiply and overlap, a pure-Kotlin naive Bayes or logistic-regression scorer can replace the tier rules behind the same interface. It would be trained offline on the test corpus, with its weights checked in.
+
+| Alternative | Why not |
+| --- | --- |
+| Keep v1 templates | Precise but brittle; failed on the phone. |
+| On-device ML classifier (LiteRT/MediaPipe) | It solves the easy part, picking between a few intents. The fields depend on each user's own cars and categories, which a model cannot learn. Its training data would come from the same templates, and it adds a runtime dependency. |
+| Gemini Nano (ML Kit GenAI/AICore) | Limited to flagship devices as far as known, not this phone. v1 excludes LLM SDKs. |
+| Bundled small LLM (e.g. Gemma) | Hundreds of MB, slow on mid-range phones, nondeterministic, hard to test. |
+| Cloud LLM | Credentials, cost, and transcripts leave the device. |
+
+### Architecture and extension contract
+
+- **Router (`MainActivity`):**
+  - Receives up to 5 recognizer hypotheses (`EXTRA_MAX_RESULTS = 5`).
+  - Loads a one-shot `VoiceCatalog` snapshot: non-archived cars, active categories, distance unit, and each car's highest and initial odometer reading.
+  - Calls the pure `VoiceInterpreter.interpret(hypotheses, catalog)`.
+  - Then routes to one intent, shows an action chooser, or explains that the request is unsupported.
+- **Router saved state:** draftId, the bounded hypotheses (at most 5 × 1,024 characters), the computed route, and whether the chooser is open with its candidates.
+  - The hypotheses are kept in `onSaveInstanceState` only, never in preferences or the database.
+  - The result is consumed once. Rotation or process death restores the chooser or completes navigation; it never re-launches or re-routes.
+- **Destination:** the private explicit Intent carries draftId, intentId and the hypotheses. The destination's voice mode runs its fill once (the existing `initialized` pattern). The draftId is bound to that intent and is reused as the saved record's primary key.
+- **Types** (new `com.kdh.carculator.voice` package):
+
+  | Type | Shape |
+  | --- | --- |
+  | `VoiceCommand` | Sealed interface: `AddExpense`, `AddOdometerReading`. |
+  | `IntentSpec` | `evidence(tags): Tier` (`NONE` or `STRONG`) and `fill(tags, catalog): VoiceCommand`. |
+  | `Slot<T>` | `Resolved`, `Suggested`, `Conflict`, or `Unresolved`, with the source span. |
+  | `Tag` | Kinds: CAR, CATEGORY, MONEY, DISTANCE, VOLUME, NUMBER, CURRENCY_OTHER, CUE, NEGATIVE_CUE, TEMPORAL. |
+- **Adding an intent requires:** a new `VoiceCommand` subtype, an `IntentSpec`, any new tag kind, a destination voice mode with a saved-state editor and a transactional Save that is idempotent on draftId, and corpus cases.
+- **Out of scope for voice:** edit, delete, and query intents need their own PRD.
+
+### Interpretation rules
+
+1. **Normalize**
+   - Apply NFKC.
+   - Turn every Unicode space, including no-break space, into one ASCII space.
+   - Compare without case differences.
+   - Strip punctuation except inside numbers, registrations, and saved names.
+   - Treat `&` as `and` when matching names.
+   - Allow a leading "please".
+   - Keep the 1,024-character transcript bound.
+2. **Collect entity candidates**
+   - **Cars:** exact whole-name matches on non-archived cars, and registrations with spaces/hyphens removed (including spaced speech such as "KA 05 NC 9392"). Match on the raw words, so a car named "Add car" is still found.
+   - **Categories:** exact active-category names, then a synonym lexicon keyed by stable system IDs. `SYSTEM:FUEL` covers petrol, diesel, cng, refuel; `SYSTEM:SERVICE` covers servicing, oil change; `SYSTEM:TOLLS` covers toll, fastag; `SYSTEM:CLEANING` covers wash, car wash; `SYSTEM:TAX` covers road tax.
+     - Words with more than one meaning are excluded: premium, fill, filling, meter.
+     - A user category whose name exactly equals a synonym wins over the synonym.
+     - Synonyms of deleted categories do nothing.
+   - **Overlaps:** a car candidate overlapping a category candidate leaves both fields unresolved, as in v1. "Fuel for Etios" as a saved category stays ambiguous. Among overlapping matches of the same kind, the longest exact match wins. Two different records with the same match stay unresolved.
+3. **Claim numbers in this order**
+   1. **Distance:** a number with a distance unit (km, kms, kilometre/kilometer, miles), or a number following an odometer cue (odometer, mileage, reading, meter reading). At most one of `at/is/to/of/now` may sit between cue and number. Without a spoken unit, the app's distance unit is used.
+   2. **Volume:** a number with litre/liter/l.
+   3. **Never money:**
+      - a number equal to the last 4 digits of any car's registration (the car is suggested only if exactly one car matches);
+      - a bare number immediately after a car match ("fuel for XUV 700" when the car is "XUV");
+      - any claimed distance or volume.
+   4. **Money:** a number with an adjacent INR marker (₹, rs, rs., rupee(s), inr), otherwise a single remaining bare number.
+      - Accepted forms: v1's digit and English-word rules, plus `5k` and digit+scale (`5 thousand`, `1.5 lakh`), all exact and with at most 2 decimals. Distances accept the same digit+scale forms.
+      - A non-INR currency word anywhere (dollars, bucks, usd, euro) leaves the amount unresolved.
+      - More than one remaining money candidate gives a conflict, and the amount stays unresolved.
+4. **Cues** are read only from tokens not claimed by an entity, so command words inside saved names do nothing.
+   - **Expense, STRONG:** currency-marked money, a category match, or spent/paid/cost/expense/bill.
+   - **Odometer, STRONG:** a claimed distance.
+   - **Neutral:** add, update, for, and car matches. Both actions need a car.
+   - **Unsupported:**
+     - an edit/delete/query verb at the start of the sentence (edit, change, delete, remove, undo, correct, cancel, "how much", "what is", "show");
+     - refund, received, or "got back" anywhere;
+     - "update … to <number>" whose object is an expense or category word;
+     - a second `add` or `update` command word outside claimed spans. One sentence makes at most one record, so `VoiceExpenseDraftTest`'s two-command case stays all-unresolved.
+     - "Oil change", "tyre change", and "update odometer to 45,000 km" are not unsupported. "Oil change" is a Service synonym. "Tyre change" has no synonym, so without other expense evidence it goes to the chooser (in Phase 1a: the expense voice screen, as in the route table).
+   - **Fuel efficiency:** an odometer request becomes unsupported when the sentence has kmpl, km/l, km per litre, per litre, or average. It also does when "mileage" is the only odometer cue and the value is under 1,000 without "odometer"/"reading" ("mileage is 18 km").
+   - **Misheard "add":** a first word "at", "ad" or "and" before an amount counts as "add", but only in first position.
+   - **Temporal words** (yesterday, last week, on <date>) are flagged. The date stays now, and the review shows "Date set to now — check".
+5. **Route**
+
+   | Evidence | Outcome |
+   | --- | --- |
+   | Exactly one action STRONG | Route to that action. |
+   | Both STRONG, with money, a category and a distance | Add expense, with "Heard 45,000 km — not saved. Add as odometer reading?" |
+   | Both STRONG otherwise, or neither STRONG but something tagged | Show the chooser. A bare number then appears only as a suggestion chip, not as a prefilled value. Phase 1a has no chooser: these cases open the expense voice screen with resolved car and category prefilled, and a bare number only as a chip. |
+   | Unsupported, or nothing tagged | No draft. Show "Couldn't understand that. Try: …" with one example per action and a manual-entry button. |
+
+6. **Fill fields**
+   - One candidate: resolved. Two different values: conflict (unresolved, with a message). None: unresolved.
+   - **Car:**
+     - **Resolved** for an exact full registration match.
+     - **Resolved** for an exact name only when a car marker (`for`, `for my`, `for the`, `of`, `car`) introduces it, and the next token is the end of the sentence, a word from the closed set below, or currency-marked money. Being last in the sentence is not enough. A category match or any other word right after the car name does not qualify.
+     - **Suggested** otherwise: the selector stays empty and a one-tap chip appears, e.g. "Did you mean Etios · KA01AB1234?".
+     - An archived car that matches exactly suppresses suggestions. Two matching cars stay unresolved.
+   - **Closed set:** a, an, the, my, car, please, just, only, thanks, thank, you, for, of, as, to, at, on, in, and, is, now, cost, expense, spent, paid, add, update, odometer, reading, mileage, and temporal words.
+   - **Examples:**
+     - "paid 300 parking in the city", "300 for city parking", and "300 for city toll" show a chip, not the car City, even when Parking is a saved category.
+     - "add 5000 for Etios fuel" also shows a chip. This is a deliberate recall cost.
+     - "Add 5,000 as a cost of fuel for the car Etios" resolves Etios, INR 5,000.00 and Fuel.
+7. **Alternative hypotheses**
+   - The top hypothesis is always the base.
+   - **Phase 1a:** alternates appear only in the debug panel.
+   - **Phase 1b:** an alternate may fill a field the top left empty, only if:
+     - every alternate containing that field agrees on its value;
+     - those alternates agree with the top on every field the top resolved;
+     - money or distance is never taken from an alternate when the top contains any number.
+   - Backfilled values are chips, and the review shows which hypothesis supplied them.
+   - Whether Google returns more than one result on the requester's phone is unverified. If it doesn't, this rule stays dormant.
+8. **Compound speech**
+   - One sentence never saves two records.
+   - The expense's optional odometer field is never filled from speech. v1 behavior 9 stands: that field is raw meters and feeds no distance view.
+   - A heard distance produces the notice above. Its button opens a separate odometer draft after the expense draft is closed.
+
+### Odometer reading intent and its safety prerequisites (Phase 2)
+
+1. **Undo before voice odometer ships.**
+   - Add a delete-only odometer history list to the car page, with no editing of readings. The unique (carId, readingAtEpochMs) index makes timestamp edits collide.
+   - The reading written when a car is created is labelled "Initial". Deleting it requires a confirmation that explains the Mileage card will change.
+   - The latest-reading and Mileage cards collect the odometer `Flow`, so a delete refreshes them immediately.
+   - Expose `OdometerRepository.delete` and `getById`.
+2. **Exact conversion, voice only.** A new `VoiceDistance.toMetersExact()` uses `BigDecimal` with `longValueExact` and a cap of 2,000,000 km; out-of-range values are unresolved. Manual entry, car creation, and CSV import keep `Formatters.toMetersFromUnit` unchanged.
+3. **Plausibility gate.** It compares against the car's highest reading and `initialOdometerMeters`, not the newest reading by time.
+   - **Blocked until the user explicitly confirms:**
+     - a reading below the highest or initial reading;
+     - an increase over 1,500 km × max(1, days since the reference);
+     - a reading at least 10× the reference.
+   - **Reference:** the highest reading and its date. With no readings, use `initialOdometerMeters`, dated by the car's acquisition date, or by its creation date if that is missing. With neither, only the cap applies.
+   - Examples needing confirmation:
+     - a misheard 4,50,000 km on the same day as a 45,000 km reading (per-day rule);
+     - 4,50,000 km a year after a 5,000 km reading (10× rule).
+   - The confirmation resets when the reading, unit, or car changes.
+   - The gate runs again inside the Save transaction.
+   - The review shows the current highest reading and its date, the spoken value with its unit, and the converted value in the app's unit. Miles mode shows both units.
+4. **Idempotent Save.**
+   - `OdometerLog.id` is the draftId. The transaction checks `getById` first.
+   - `readingAtEpochMs` is fixed when the draft is created.
+   - `source = "VOICE"`, inserted with `ABORT`.
+5. The screen is titled "Odometer reading", while still accepting "mileage" as a cue.
+
+### Privacy
+
+- No transcript or hypothesis is logged in any build, persisted, or sent anywhere.
+- The debug "why" panel (tiers, tags, fields, alternates) is on-screen and in memory, behind an opt-in toggle, in debug builds only.
+- A debug-only **Copy transcript** button is the owner's explicit action for collecting real phrasing.
+  - It marks the clip sensitive (`ClipDescription.EXTRA_IS_SENSITIVE`) and is hidden below API 33.
+  - Copied transcripts stay outside the repository until real car names and registrations are replaced with fixtures.
+- The app never reads the clipboard and never gives the recognizer bias lists. A fixed command vocabulary through `EXTRA_BIASING_STRINGS` (API 33+, no user data) would need a separate requester decision.
+
+### Evaluation gate
+
+- **Corpus:** each case carries:
+  - a database fixture, with cars that have digits in their names or registrations and cars named after common words (City, Venue, Swift), and categories including user-created and deleted ones;
+  - its hypotheses;
+  - the expected route;
+  - each field's expected outcome: a value, a suggestion, or unresolved.
+  One parameterized host test runs every case.
+- **Generated noisy variants:**
+  - articles, "the/my car"
+  - at/ad/and for "add", has for "as"
+  - ₹/Rs./rupees, 5k, 5 thousand, 1.5 lakh, fifteen hundred
+  - punctuation and no-break spaces
+- **Required edge cases:**
+  - registrations spoken with spaces, and by their last 4 digits; two cars sharing those last 4 digits
+  - XUV 700, Alto 800, i20; years; litres
+  - kmpl/average; "mileage is 18 km"; "mileage 18"; "odometer 45000"; "mileage 45,000"; "update odometer to 45,000 km"; "500 km trip"; "1.2 lakh km"
+  - oil change, tyre change
+  - bucks/dollars; refund; edit/delete/query phrasing
+  - two actions in one sentence; temporal words
+  - "paid 300 parking in the city", "300 for city parking" and "300 for city toll" with a saved Parking category, "add 5000 for Etios fuel"
+  - "add 5000 for my Etios car"
+  - a same-day odometer reading of 4,50,000 km after 45,000 km; 4,50,000 km a year after 5,000 km
+- **Gate:** 0 wrong prefilled values per field and 0 wrong auto-routed actions across the corpus. Chooser and unresolved rates are reported.
+- **Phase 1b only:** a coverage floor of at least 80% of fields resolved or correctly suggested, on at least 20 held-out real transcripts collected with the copy button. These are never used for tuning.
+- **Phone check:** the requester reads a fixed script and records each line's displayed transcript and outcome by hand, redacting real names and registrations.
+- **Test changes:**
+  - Reversed on purpose: `VoiceExpenseParserTest` ("5 thousand" becomes valid; unstructured phrasing such as "put 5000 fuel Etios" may now prefill).
+  - Preserved: `VoiceExpenseDraftTest`'s rejection of the near-miss "Etio", its overlapping "Fuel for Etios" ambiguity, and its two-command case.
+
+### Phasing
+
+| Phase | Scope | Ships when |
+| --- | --- | --- |
+| 1a — fixes today's phone failure | Interpreter as the single-intent case: normalization, entity candidates and overlap rule, claim order, synonyms, cues, failure explanation, debug panel and copy button, 5 hypotheses requested but used only in the debug panel, corpus. There is no router yet. Unsupported and odometer phrasing open the existing expense voice screen with nothing prefilled and an explanation banner, as v1 behavior 4 allows. For odometer phrasing the banner reads "Odometer by voice is coming soon — add the reading from the car page". The compound-speech notice shows "Heard 45,000 km — not saved" without an odometer button. The no-draft outcome and the chooser arrive with the Phase 2 router. | Corpus gate, existing tests plus the listed reversals, and both of the requester's failing phrases fill car, amount and category on the phone. |
+| 1b | Fuzzy name suggestions (one edit for names of at least 5 characters, shown as a chip, never selected). Alternate-hypothesis backfill. No phonetic matching unless real transcripts show a need. | At least 20 held-out real transcripts meet the 80% floor with 0 wrong values. |
+| 2 | Odometer history with delete and live cards; exact voice conversion; router and chooser; odometer voice mode with the plausibility gate and idempotent Save. | Real-Room tests for the gate, idempotency and delete refresh; a phone check of the odometer script. |
+| 3 (optional) | Offline-trained pure-Kotlin scorer if intents grow. | Separate approval. |
+
+### Changes to approved v1 rules
+
+| v1 location | v2 change |
+| --- | --- |
+| Summary ("speaks one expense"); behaviors 1 and 3 | The action becomes **Add by voice**. The prompt shows one example per supported action. |
+| Behavior 4; Bounded parsing contract (sentence structure) | Replaced by "Interpretation rules". "Do not add an unrestricted fallback…" and "unknown words are not ignorable filler" no longer apply. Claim order, overlap ambiguity, conflicts, and the car-marker rule bound the interpretation instead. The one-command-per-sentence rule is kept as an unsupported cue. |
+| Behavior 5 | Exact matching stays. A new suggestion chip never selects; substrings and approximate spellings still never select. |
+| Behavior 7; Amount structure | Adds digit+scale amounts and `5k`. Everything else is unchanged: exact `BigDecimal`, at most 2 decimals, `Long` bound, no rounding. |
+| Behavior 9 | Unchanged. The optional odometer field stays empty; a heard distance shows a notice. |
+| Behaviors 10–12 | Apply per action. Each destination has explicit Save, draft identity, no replay, and a transactional idempotent write. |
+| Capture rules 1 and 5 | `EXTRA_MAX_RESULTS = 5`. The top hypothesis stays the base. Alternates are used only under alternative-hypothesis rule 7, from Phase 1b. |
+| Capture rule 6 | The router launches the selected action's private destination with draftId, intentId and the hypotheses. |
+| Draft resolution 1 | Parsing moves into the `voice` package. `VoiceExpenseParser`'s amount rules are reused. |
+| Draft resolution 3 | Hypotheses may live in saved instance state. The debug-only copy button described under "Privacy" is allowed. Everything else is unchanged. |
+| Current app and change locations | Adds: `voice` package, `MainActivity` router and chooser, `AddOdometerActivity` voice mode, odometer history UI on `CarDetailActivity`, and `OdometerRepository.delete/getById`. |
+| Decisions and alternatives: Parsing; Currency and matching | Superseded by "Decision" above. INR-only, today's date, and no automatic creation of cars or categories stay. |
+| Out of scope | Voice odometer readings move into scope (Phase 2). Edit, delete and query commands, multiple records per sentence, spoken dates, non-English parsing, and automatic creation of cars or categories stay out. The odometer history delete and live cards are deliberate manual-path changes. Manual conversion and validation stay unchanged. |
+| Validation criteria | Add the evaluation gate, the odometer real-Room checks, and the phone script above. |
+
+### Review record
+
+- A maker draft was reviewed by two independent checkers, one on approach and architecture and one on safety, data and PRD fit, for three rounds.
+- **Round 1:** one approval with changes and one rejection. Findings:
+  - a wrong odometer reading could not be undone;
+  - selecting an alternate hypothesis could import a wrong amount;
+  - filling the expense's raw-meter odometer field from speech;
+  - unbounded number claims (registrations, car names with digits, litres);
+  - fuzzy car selection.
+- **Round 2:** both approved with changes. They asked for:
+  - narrower negative cues ("oil change", "update odometer to");
+  - distance claimed before money;
+  - the car-marker rule;
+  - a separate exact voice conversion;
+  - delete refreshing the cards;
+  - router saved state;
+  - privacy amendments.
+- **Round 3:** both checkers approved with changes, and those changes are applied:
+  - a category word after a car name no longer resolves the car;
+  - the odometer jump gate scales with elapsed days, with a one-day minimum;
+  - Phase 1a shows explanations in the existing expense voice screen;
+  - "oil change" maps to Service.
+- **PRD fidelity check:** a checker compared this text with the converged design. It restored:
+  - the 10× odometer check alongside the per-day rule, with its reference date;
+  - the one-command-per-sentence rule;
+  - Phase 1a behaviour for the cases that later go to the chooser.
+- Document review does not verify runtime, device, or speech behavior.
+
+## v1 specification (approved, implemented)
+
+The sections below are the approved v1 specification. Where the v2 proposal changes them, "Changes to approved v1 rules" above lists the change.
 
 ## Product behavior
 
