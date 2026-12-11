@@ -24,7 +24,10 @@ object NumberGrammar {
     val wordSet: Set<String> = (small + tens + scales.keys + listOf("hundred", "point", "and")).toSet()
     private val wordStarts: Set<String> = (small + tens).toSet()
 
-    /** A number found at a token position. [plainDigits] is set for a single ungrouped integer token. */
+    /**
+     * A number found at a token position. [plainDigits] is set for a single integer token, with any
+     * grouping commas removed ("1,234" gives "1234"), as `EntityMatcher` does for registration endings.
+     */
     data class NumberMatch(val value: BigDecimal, val length: Int, val plainDigits: String?)
 
     /** Typed input: digits only, valid grouping, at most two decimals, at most 64 characters. */
@@ -48,7 +51,7 @@ object NumberGrammar {
             return if (scale != null) {
                 NumberMatch(value.multiply(BigDecimal.valueOf(scale)), 2, null)
             } else {
-                NumberMatch(value, 1, token.takeIf { t -> t.all { it.isDigit() } })
+                NumberMatch(value, 1, token.replace(",", "").takeIf { t -> t.all { it.isDigit() } })
             }
         }
         thousands.matchEntire(token)?.let {

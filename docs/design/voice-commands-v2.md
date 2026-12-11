@@ -424,10 +424,10 @@ Phases 1a and 2 shipped together, so the Phase 1a mapping in section 5.4 (odomet
 | `DISTANCE_NOT_SAVED` button | "Add as odometer reading" queues a separate odometer draft (its own draft ID) that opens after the expense is saved or cancelled. | PRD rule 8: one record per draft, never the expense's odometer field. |
 | Fuel-efficiency rule | `Unsupported(FUEL_EFFICIENCY)` when efficiency words or the mileage rule appear with a distance, or without expense evidence. "Paid 2000 for fuel at 18 kmpl" stays an expense. | The rule applies to odometer requests; an expense isn't blocked by an efficiency word. |
 
-**Extra grammar covered by the corpus:** "fifteen hundred" / "twenty five hundred", digit + `hundred`, `lakhs` / `crores`, `5,000/-`, and units or currency glued to digits (`45000km`, `5000₹`, `Rs.5000`).
+**Extra grammar covered by the corpus:** "fifteen hundred" / "twenty five hundred", digit + `hundred`, `lakhs` / `crores`, `5,000/-`, units or currency glued to digits (`45000km`, `5000₹`, `Rs.5000`), and registration endings spoken with a grouping comma (`1,234` is never money, like `1234`).
 
 **Evidence:**
-- **Corpus:** 67 cases and 6,300 generated variants, with 0 wrong values and 0 wrong routes. The chooser rate is 3 of 67 cases.
+- **Corpus:** 70 cases and 6,300 generated variants, with 0 wrong values and 0 wrong routes. The chooser rate is 3 of 70 cases.
 - **Full suite:** 203 unit tests, lint with 0 errors, and debug and release builds on JDK 21.
 - **Emulator (API 35, stub recognizer, debug package only), result handling only:**
   - the phone's failing phrase prefills;

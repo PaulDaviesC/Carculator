@@ -98,6 +98,10 @@ object VoiceCorpus {
         CorpusCase("add 5000 fuel for ka05nc9392", expense, v("city"), v(500000L), v(FUEL)),
         CorpusCase("add 5000 fuel for 9392", expense, Expect.Empty, v(500000L), v(FUEL)),
         CorpusCase("add 5000 fuel for 1234", expense, chip("etios"), v(500000L), v(FUEL)),
+        // Google's en-IN transcripts group 4-digit numbers; the comma doesn't make them money.
+        CorpusCase("fuel for 1,234", expense, chip("etios"), Expect.Empty, v(FUEL)),
+        CorpusCase("add 2,000 fuel for 1,234", expense, chip("etios"), v(200000L), v(FUEL)),
+        CorpusCase("add 5000 fuel for 9,392", expense, Expect.Empty, v(500000L), v(FUEL)),
         // Digits in names; litres.
         CorpusCase("fuel 2000 for XUV 700", expense, chip("xuv"), v(200000L), v(FUEL)),
         CorpusCase("service 4000 for Alto 800", expense, v("alto"), v(400000L), v("SYSTEM:SERVICE")),
