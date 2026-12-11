@@ -8,7 +8,7 @@ enum class TagKind { CAR, CATEGORY, MONEY, DISTANCE, VOLUME, NUMBER, CURRENCY_OT
 /** A claimed token range `first..last` (inclusive). [label] is for the debug panel only. */
 data class Tag(val kind: TagKind, val first: Int, val last: Int, val label: String)
 
-enum class SuggestReason { MARKERLESS, FOLLOWED_BY_WORD, LAST4, BARE_NUMBER }
+enum class SuggestReason { MARKERLESS, FOLLOWED_BY_WORD, LAST4, BARE_NUMBER, YEAR }
 
 /** The outcome for one field. Only [Resolved] may prefill; [Suggested] becomes a chip. */
 sealed interface Slot<out T> {

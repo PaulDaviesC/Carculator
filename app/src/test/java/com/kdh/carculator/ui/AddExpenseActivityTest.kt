@@ -304,6 +304,21 @@ class AddExpenseActivityTest {
         assertThat(rows()).isEmpty()
     }
 
+    @Test fun aSpokenYearIsOnlyAnAmountChip() {
+        val form = binding(open("add insurance for 2025 for Etios"))
+        fixture.await { form.cgVoiceSuggestions.childCount == 1 }
+        assertThat(form.etAmountMinor.text.toString()).isEmpty()
+        assertThat(form.spCategory.selectedItem.toString()).isEqualTo("Insurance")
+        assertThat(form.spVoiceCar.selectedItem.toString()).contains("TEST-01")
+        assertThat(form.btnSave.isEnabled).isFalse()
+        val chip = form.cgVoiceSuggestions.getChildAt(0) as com.google.android.material.chip.Chip
+        assertThat(chip.text.toString()).contains("2025.00")
+        chip.performClick()
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.etAmountMinor.text.toString()).isEqualTo("2025.00")
+        assertThat(rows()).isEmpty()
+    }
+
     @Test fun unsupportedSpeechOpensAnEmptyFormWithItsReason() {
         val form = binding(open("delete the fuel expense"))
         fixture.await { form.tvVoiceStatus.text.contains("Fill in the fields yourself") }

@@ -5,6 +5,7 @@ import java.math.BigDecimal
 /** Claim order and cues (PRD v2, interpretation rules 3 and 4, and fill rule 6). */
 object Tagger {
     private class NumberSpan(val first: Int, val last: Int, val match: NumberGrammar.NumberMatch)
+    private val yearDigits = Regex("(?:19|20)[0-9]{2}")
 
     fun analyze(tokens: List<Token>, catalog: VoiceCatalog): Analysis {
         val norms = tokens.map { it.norm }
@@ -41,6 +42,7 @@ object Tagger {
         val distances = mutableListOf<SpokenDistance>()
         val marked = mutableListOf<Pair<BigDecimal, Boolean>>()
         val bare = mutableListOf<BigDecimal>()
+        var bareYear = false
         val markedStarts = mutableSetOf<Int>()
         for (number in numbers) {
             val after = number.last + 1
@@ -73,7 +75,12 @@ object Tagger {
                     claim(number.first, number.last, TagKind.NUMBER, "registration last 4")
                 else -> {
                     bare += value
-                    claim(number.first, number.last, TagKind.MONEY, "bare ${value.toPlainString()}")
+                    // Requester decision: "insurance for 2025" may name a year, so it is only a chip.
+                    val year = free(number.first - 1) in Lexicon.yearIntroducers &&
+                        number.match.plainDigits?.let { yearDigits.matches(it) } == true
+                    if (year) bareYear = true
+                    claim(number.first, number.last, TagKind.MONEY,
+                        "${if (year) "bare year" else "bare"} ${value.toPlainString()}")
                 }
             }
         }
@@ -95,7 +102,9 @@ object Tagger {
                 moneyIsBare = false
             }
             bare.size == 1 -> {
-                money = VoiceMoney.toMinor(bare[0])?.let { Slot.Resolved(it) } ?: Slot.Unresolved
+                money = VoiceMoney.toMinor(bare[0])
+                    ?.let { if (bareYear) Slot.Suggested(it, SuggestReason.YEAR) else Slot.Resolved(it) }
+                    ?: Slot.Unresolved
                 moneyIsBare = true
             }
             bare.size > 1 -> { money = Slot.Conflict(bare.mapNotNull { VoiceMoney.toMinor(it) }.distinct()); moneyIsBare = true }

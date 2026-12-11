@@ -18,6 +18,8 @@ object AddExpenseSpec : IntentSpec {
         val amount = when {
             !analysis.moneyIsBare || bare == BareNumber.PREFILL -> money
             bare == BareNumber.CHIP && money is Slot.Resolved -> Slot.Suggested(money.value, SuggestReason.BARE_NUMBER)
+            // A possible year is already a chip.
+            bare == BareNumber.CHIP && money is Slot.Suggested -> money
             else -> Slot.Unresolved
         }
         return VoiceCommand.AddExpense(analysis.car, amount, analysis.category)

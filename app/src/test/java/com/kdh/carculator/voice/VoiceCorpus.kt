@@ -115,6 +115,22 @@ object VoiceCorpus {
         CorpusCase("add 2500 for body and paint for Swift", expense, v("swift"), v(250000L), v("SYSTEM:BODY_PAINT")),
         CorpusCase("add 2,500 for car wash for Swift", expense, v("swift"), v(250000L), v("SYSTEM:CLEANING")),
         CorpusCase("add 900 road tax for Swift", expense, v("swift"), v(90000L), v("SYSTEM:TAX")),
+        // Years (requester decision, 11 December 2026): 19xx/20xx straight after for/in/of is only a chip.
+        CorpusCase("add insurance for 2025 for Etios", expense, v("etios"), chip(202500L), v("SYSTEM:INSURANCE")),
+        CorpusCase("insurance for 2,025 for Etios", expense, v("etios"), chip(202500L), v("SYSTEM:INSURANCE")),
+        CorpusCase("road tax in 2024 for Swift", expense, v("swift"), chip(202400L), v("SYSTEM:TAX")),
+        CorpusCase("insurance of 1999 for Venue", expense, v("venue"), chip(199900L), v("SYSTEM:INSURANCE")),
+        CorpusCase("add for 2024 for my Etios car", choose, v("etios"), chip(202400L),
+            distance = chip(km("2024", spoken = false))),
+        // Unchanged: not straight after for/in/of, an INR marker, outside 1900–2099, or a distance.
+        CorpusCase("fuel 2000 for Etios", expense, v("etios"), v(200000L), v(FUEL)),
+        CorpusCase("fuel for 2000 rupees for Etios", expense, v("etios"), v(200000L), v(FUEL)),
+        CorpusCase("insurance for ₹2025 for Etios", expense, v("etios"), v(202500L), v("SYSTEM:INSURANCE")),
+        CorpusCase("fuel for 1500 for Etios", expense, v("etios"), v(150000L), v(FUEL)),
+        CorpusCase("fuel for 2100 for Etios", expense, v("etios"), v(210000L), v(FUEL)),
+        CorpusCase("fuel for 2k for Etios", expense, v("etios"), v(200000L), v(FUEL)),
+        CorpusCase("odometer reading for Etios is 2024 km", odometer, v("etios"), distance = v(km("2024"))),
+        CorpusCase("odometer of 2024 for Etios", odometer, v("etios"), distance = v(km("2024", spoken = false))),
         // Other currencies leave the amount empty.
         CorpusCase("add 50 dollars fuel for Etios", expense, v("etios"), Expect.Empty, v(FUEL)),
         CorpusCase("paid 500 bucks for parking", expense, amount = Expect.Empty, category = v("parking")),

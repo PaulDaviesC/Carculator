@@ -406,7 +406,6 @@ JAVA_HOME=<JDK 21> ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assemble
 | Recall loss from strict car rules ("add 5000 for Etios fuel" gives a chip) | Accepted in the PRD. The corpus reports the chip rate so it can be revisited with evidence. |
 | Debug-variant package suffix (`.debug`) | Committed: debug builds install as `com.kdh.carculator.debug` beside the existing app, so phone checks never touch real data. |
 | `EXTRA_BIASING_STRINGS` with a fixed command vocabulary | Not planned. Needs a separate requester decision (PRD "Privacy"). |
-| Years spoken as the only bare number ("add insurance for 2025 for Etios" prefills INR 2,025.00) | Open, needs the requester's decision. The PRD lists years as a required corpus edge case but gives no rule, and every rule found also changes some real amounts, such as a bare "fuel 2000 for Etios". Options are in the PR #1 review thread. The corpus has no year case until then. |
 | PRD v2 approval | Accepted for implementation on 11 December 2026. Phases 1a and 2 are implemented together; 1b waits for real transcripts. |
 
 ## 13. As built (Phases 1a and 2, 11 December 2026)
@@ -424,13 +423,14 @@ Phases 1a and 2 shipped together, so the Phase 1a mapping in section 5.4 (odomet
 | Unsupported dialog's manual-entry button | Opens the expense voice screen with nothing prefilled and the reason as a banner. | Manual expense entry otherwise needs a car page; this form has a car selector. |
 | `DISTANCE_NOT_SAVED` button | "Add as odometer reading" queues a separate odometer draft (its own draft ID) that opens after the expense is saved or cancelled. System Back counts as Cancel (v1 behavior 11), so it opens the queued draft too; with the navigation drawer open, Back only closes the drawer. | PRD rule 8: one record per draft, never the expense's odometer field. |
 | `OdometerRepository.addVoice(log, confirmed)` with a yes/no `confirmed` | `addVoice(log, confirmed: Set<OdometerPlausibility.Reason>)`: the reasons shown when the user ticked the box. The Save transaction blocks any reason outside that set. The screen then clears the tick and shows the new reasons. | A tick for one reason must not cover a reason the user never saw, such as a reading added meanwhile making the value lower than the highest. |
+| A single remaining bare number is the amount (5.3, step 5) | A bare 19xx/20xx number (4 digits, with or without a comma) straight after `for`, `in` or `of` gives `Slot.Suggested(amount, SuggestReason.YEAR)`: a chip after a direct route and after the chooser alike. Known limitation: a year in any other position still prefills when it is the only bare number ("insurance 2024 for Etios 15000"). | Requester decision, 11 December 2026 (PRD interpretation rule 3, money). "fuel 2000 for Etios" stays a prefill. |
 | Fuel-efficiency rule | `Unsupported(FUEL_EFFICIENCY)` when efficiency words or the mileage rule appear with a distance, or without expense evidence. "Paid 2000 for fuel at 18 kmpl" stays an expense. | The rule applies to odometer requests; an expense isn't blocked by an efficiency word. |
 
 **Extra grammar covered by the corpus:** "fifteen hundred" / "twenty five hundred", digit + `hundred`, `lakhs` / `crores`, `5,000/-`, units or currency glued to digits (`45000km`, `5000₹`, `Rs.5000`), and registration endings spoken with a grouping comma (`1,234` is never money, like `1234`).
 
 **Evidence:**
-- **Corpus:** 70 cases and 6,300 generated variants, with 0 wrong values and 0 wrong routes. The chooser rate is 3 of 70 cases.
-- **Full suite:** 203 unit tests, lint with 0 errors, and debug and release builds on JDK 21.
+- **Corpus:** 83 cases and 6,300 generated variants, with 0 wrong values and 0 wrong routes. The chooser rate is 4 of 83 cases.
+- **Full suite:** 251 unit tests after the PR #1 review fixes (203 when first built), lint with 0 errors, and debug and release builds on JDK 21.
 - **Emulator (API 35, stub recognizer, debug package only), result handling only:**
   - the phone's failing phrase prefills;
   - an odometer reading saves once;

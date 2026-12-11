@@ -90,6 +90,9 @@ Add a microphone action inside Carculator. The user opens the app, taps the acti
       - Accepted forms: v1's digit and English-word rules, plus `5k` and digit+scale (`5 thousand`, `1.5 lakh`), all exact and with at most 2 decimals. Distances accept the same digit+scale forms.
       - A non-INR currency word anywhere (dollars, bucks, usd, euro) leaves the amount unresolved.
       - More than one remaining money candidate gives a conflict, and the amount stays unresolved.
+      - **Years (requester decision, 11 December 2026):** a bare number written as 19xx or 20xx (4 digits, with or without a grouping comma) straight after "for", "in" or "of" is never prefilled as the amount. It becomes a one-tap amount chip instead: "add insurance for 2025 for Etios" fills Etios and Insurance and offers INR 2,025.00 as a chip.
+        - Unchanged: other positions ("fuel 2000 for Etios" still prefills INR 2,000.00), numbers with an INR marker ("for ₹2025"), numbers outside 1900–2099, forms that are not 4 digits ("for 2k"), and distances ("odometer of 2024" is still a reading).
+        - Known limitation, accepted: a year elsewhere still prefills when it is the only remaining bare number. "insurance 2024 for Etios 15000" prefills INR 2,024.00, because 15000 follows the car name and is never money.
 4. **Cues** are read only from tokens not claimed by an entity, so command words inside saved names do nothing.
    - **Expense, STRONG:** currency-marked money, a category match, or spent/paid/cost/expense/bill.
    - **Odometer, STRONG:** a claimed distance.

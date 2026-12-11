@@ -6,6 +6,8 @@ import com.kdh.carculator.data.DistanceUnit
 object Lexicon {
     val inrMarkers = setOf("₹", "rs", "rupee", "rupees", "inr")
     val otherCurrency = setOf("$", "dollar", "dollars", "bucks", "usd", "euro", "euros", "eur")
+    /** A bare 19xx/20xx number straight after one of these may be a year: an amount chip only. */
+    val yearIntroducers = setOf("for", "in", "of")
 
     val distanceUnits = mapOf(
         "km" to DistanceUnit.KM, "kms" to DistanceUnit.KM, "k.m" to DistanceUnit.KM,
