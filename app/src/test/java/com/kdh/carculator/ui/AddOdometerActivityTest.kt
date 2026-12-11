@@ -6,6 +6,7 @@ import com.google.android.material.chip.Chip
 import com.google.common.truth.Truth.assertThat
 import com.kdh.carculator.R
 import com.kdh.carculator.VoiceTestDatabase
+import com.kdh.carculator.data.DistanceUnit
 import com.kdh.carculator.data.entity.OdometerLog
 import com.kdh.carculator.databinding.ActivityAddOdometerBinding
 import kotlinx.coroutines.flow.first
@@ -115,6 +116,43 @@ class AddOdometerActivityTest {
         fixture.await { form.btnSave.isEnabled }
         assertThat(form.etReading.text.toString()).isEqualTo("5100")
         assertThat(form.cgVoiceSuggestions.childCount).isEqualTo(0)
+    }
+
+    @Test fun spokenMilesSurviveRecreateAndSaveTheConvertedReading() {
+        val controller = open("update odometer to 28,000 miles for Etios")
+        var form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.spVoiceUnit.selectedItemPosition).isEqualTo(1)
+        assertThat(form.tvConverted.text.toString()).contains("45,061.63 km")
+        controller.recreate()
+        form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.etReading.text.toString()).isEqualTo("28000")
+        assertThat(form.spVoiceUnit.selectedItemPosition).isEqualTo(1)
+        assertThat(form.tvConverted.text.toString()).contains("45,061.63 km")
+        form.btnSave.performClick()
+        fixture.await { controller.get().isFinishing }
+        assertThat(rows().single().readingMeters).isEqualTo(45_061_632L)
+    }
+
+    @Test fun withoutASpokenUnitTheAppUnitIsUsedAndKeptAfterRecreate() {
+        runBlocking {
+            val settings = fixture.db.appSettingsDao().get()!!
+            fixture.db.appSettingsDao().update(settings.copy(distanceUnit = DistanceUnit.MILE))
+        }
+        val controller = open("add 5000 for my Etios car")
+        var form = binding(controller)
+        fixture.await { form.cgVoiceSuggestions.childCount == 1 }
+        assertThat(form.spVoiceUnit.selectedItemPosition).isEqualTo(1)
+        form.etReading.setText("5000")
+        fixture.await { form.btnSave.isEnabled }
+        controller.recreate()
+        form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.spVoiceUnit.selectedItemPosition).isEqualTo(1)
+        form.btnSave.performClick()
+        fixture.await { controller.get().isFinishing }
+        assertThat(rows().single().readingMeters).isEqualTo(8_046_720L)
     }
 
     @Test fun manualModeIsUnchanged() {

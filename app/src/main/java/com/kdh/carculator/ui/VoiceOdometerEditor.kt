@@ -290,7 +290,9 @@ internal class VoiceOdometerEditor(
 
     private fun selection(select: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-            if (!bindingChoices) {
+            // The unit spinner reports its default (km) on its first layout, before the draft is
+            // bound. That isn't the user's choice: it would replace a spoken or restored unit.
+            if (loaded && !bindingChoices) {
                 select(position)
                 updateSave()
             }
