@@ -407,3 +407,32 @@ JAVA_HOME=<JDK 21> ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assemble
 | Debug-variant package suffix (`.debug`) | Committed: debug builds install as `com.kdh.carculator.debug` beside the existing app, so phone checks never touch real data. |
 | `EXTRA_BIASING_STRINGS` with a fixed command vocabulary | Not planned. Needs a separate requester decision (PRD "Privacy"). |
 | PRD v2 approval | Accepted for implementation on 11 December 2026. Phases 1a and 2 are implemented together; 1b waits for real transcripts. |
+
+## 13. As built (Phases 1a and 2, 11 December 2026)
+
+Phases 1a and 2 shipped together, so the Phase 1a mapping in section 5.4 (odometer and unsupported speech opening the expense screen) is not used. The router handles every route. Differences from the plan above:
+
+| Plan | As built | Why |
+| --- | --- | --- |
+| `Notice.ODOMETER_COMING_SOON` | Not added. | The odometer intent shipped in the same change. |
+| `IntentSpec.fill(tags, tokens, catalog)` | `fill(analysis, bare: BareNumber)`. `Tagger` produces one `Analysis` with every slot; specs pick from it. | One pass computes the car, category, money and distance outcomes once. |
+| A bare number after `Choose` becomes a chip | `BareNumber.PREFILL` when the router sent the request straight to that action, `CHIP` when the user picked it in the chooser, `IGNORE` otherwise. | A bare number must never prefill, or show as a chip, for an action the router didn't choose. |
+| `VoiceCatalog.odometer: Map<String, OdometerBounds>` | Not in the catalog. The odometer screen loads the chosen car's highest reading, and the Save transaction loads it again. | The interpreter doesn't use it, and a reading per car change keeps the reference current. |
+| `Token(raw, norm, start, end)` | `Token(raw, norm)`. | Nothing reads the character offsets. |
+| History entry point on the Mileage card | A "History" text button on the latest-odometer line above the cards (screen-reader label "Odometer history"). | A second icon in the Mileage card wrapped its label onto two lines. |
+| Unsupported dialog's manual-entry button | Opens the expense voice screen with nothing prefilled and the reason as a banner. | Manual expense entry otherwise needs a car page; this form has a car selector. |
+| `DISTANCE_NOT_SAVED` button | "Add as odometer reading" queues a separate odometer draft (its own draft ID) that opens after the expense is saved or cancelled. | PRD rule 8: one record per draft, never the expense's odometer field. |
+| Fuel-efficiency rule | `Unsupported(FUEL_EFFICIENCY)` when efficiency words or the mileage rule appear with a distance, or without expense evidence. "Paid 2000 for fuel at 18 kmpl" stays an expense. | The rule applies to odometer requests; an expense isn't blocked by an efficiency word. |
+
+**Extra grammar covered by the corpus:** "fifteen hundred" / "twenty five hundred", digit + `hundred`, `lakhs` / `crores`, `5,000/-`, and units or currency glued to digits (`45000km`, `5000₹`, `Rs.5000`).
+
+**Evidence:**
+- **Corpus:** 67 cases and 6,300 generated variants, with 0 wrong values and 0 wrong routes. The chooser rate is 3 of 67 cases.
+- **Full suite:** 203 unit tests, lint with 0 errors, and debug and release builds on JDK 21.
+- **Emulator (API 35, stub recognizer, debug package only), result handling only:**
+  - the phone's failing phrase prefills;
+  - an odometer reading saves once;
+  - the history delete refreshes the cards;
+  - the plausibility gate blocks a same-day 4,50,000 km reading;
+  - the chooser survives rotation;
+  - the unsupported dialog appears.
