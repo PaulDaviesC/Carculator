@@ -35,6 +35,9 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            // Separate package so a debug build installs beside an existing Carculator
+            // (signed with another key) instead of failing with a package conflict.
+            applicationIdSuffix = ".debug"
         }
     }
 
