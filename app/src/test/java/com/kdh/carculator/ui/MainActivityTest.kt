@@ -3,12 +3,15 @@ package com.kdh.carculator.ui
 import android.app.Activity
 import android.app.Application
 import android.app.Instrumentation
+import android.content.ComponentName
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Looper
 import android.os.IBinder
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuBuilder
@@ -41,6 +44,7 @@ class MainActivityTest {
     @Before fun setup() {
         fixture = VoiceTestDatabase()
         fixture.context.getSharedPreferences("voice_entry", Context.MODE_PRIVATE).edit().clear().commit()
+        recognitionService(installed = true)
         controller = Robolectric.buildActivity(MainActivity::class.java).setup()
     }
     @After fun close() {
@@ -56,12 +60,36 @@ class MainActivityTest {
 
     private fun skipExplanation() {
         fixture.context.getSharedPreferences("voice_entry", Context.MODE_PRIVATE).edit()
-            .putBoolean("provider_explained", true).commit()
+            .putBoolean("listening_explained", true).commit()
     }
 
+    /** A speech service lets Carculator's own listening screen run; without one, the system dialog is used. */
+    private fun recognitionService(installed: Boolean) {
+        val pm = shadowOf(fixture.context.packageManager)
+        if (installed) {
+            pm.addServiceIfNotPresent(SPEECH_SERVICE)
+            pm.addIntentFilterForService(SPEECH_SERVICE, IntentFilter(RecognitionService.SERVICE_INTERFACE))
+        } else {
+            pm.removeService(SPEECH_SERVICE)
+        }
+    }
+
+    /** The next capture request, which must open Carculator's listening screen. */
     private fun takeRequest(): org.robolectric.shadows.ShadowActivity.IntentForResult {
         val request = shadowOf(activity).nextStartedActivityForResult
+        assertThat(shadowOf(activity).nextStartedActivity.component!!.className)
+            .isEqualTo(VoiceCaptureActivity::class.java.name)
+        return request
+    }
+
+    /** The next capture request, which must open the system speech dialog. */
+    private fun takeProviderRequest(): org.robolectric.shadows.ShadowActivity.IntentForResult {
+        val request = shadowOf(activity).nextStartedActivityForResult
         assertThat(shadowOf(activity).nextStartedActivity.action).isEqualTo(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        assertThat(request.intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)).isEqualTo("en-IN")
+        assertThat(request.intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL))
+            .isEqualTo(RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        assertThat(request.intent.getIntExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 0)).isEqualTo(5)
         return request
     }
 
@@ -76,10 +104,7 @@ class MainActivityTest {
         (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         val request = takeRequest()
-        assertThat(request.intent.action).isEqualTo(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        assertThat(request.intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)).isEqualTo("en-IN")
-        assertThat(request.intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL)).isEqualTo(RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        assertThat(request.intent.getIntExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 0)).isEqualTo(5)
+        assertThat(request.intent.extras).isNull()
         tapMicrophone()
         assertThat(shadowOf(activity).nextStartedActivityForResult).isNull()
     }
@@ -207,8 +232,33 @@ class MainActivityTest {
         }).isEqualTo(0)
     }
 
+    @Test fun withoutASpeechServiceTheSystemDialogListensAndRoutesTheSameWay() {
+        skipExplanation()
+        recognitionService(installed = false)
+        tapMicrophone()
+        val request = takeProviderRequest()
+        activity.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_OK,
+            Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf("odometer 45000 for Etios")))
+        assertThat(awaitStarted().component!!.className).isEqualTo(AddOdometerActivity::class.java.name)
+    }
+
+    @Test fun deniedMicrophoneFallsBackToTheSystemDialogWithOneDraft() {
+        skipExplanation()
+        tapMicrophone()
+        val capture = takeRequest()
+        activity.activityResultRegistry.dispatchResult(capture.requestCode, VoiceCaptureActivity.RESULT_USE_PROVIDER, null)
+        assertThat(ShadowToast.getTextOfLatestToast().toString()).contains("speech dialog")
+        val provider = takeProviderRequest()
+        tapMicrophone()
+        assertThat(shadowOf(activity).nextStartedActivityForResult).isNull()
+        activity.activityResultRegistry.dispatchResult(provider.requestCode, Activity.RESULT_OK,
+            Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf("add 5000 as fuel cost for Etios")))
+        assertThat(awaitStarted().component!!.className).isEqualTo(AddExpenseActivity::class.java.name)
+    }
+
     @Test fun missingProviderReleasesPendingCaptureAndKeepsManualEntryUsable() {
         skipExplanation()
+        recognitionService(installed = false)
         shadowOf(fixture.context as Application).checkActivities(true)
         tapMicrophone()
         assertThat(ShadowToast.getTextOfLatestToast().toString()).contains("unavailable")
@@ -217,7 +267,7 @@ class MainActivityTest {
         assertThat(saved.getString("pendingVoiceId")).isNull()
         shadowOf(fixture.context as Application).checkActivities(false)
         tapMicrophone()
-        assertThat(takeRequest().intent.action).isEqualTo(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        takeProviderRequest()
     }
 
     @Test @Config(shadows = [DeniedSpeechInstrumentation::class])
@@ -231,6 +281,8 @@ class MainActivityTest {
         assertThat(shadowOf(activity).nextStartedActivity).isNull()
     }
 }
+
+private val SPEECH_SERVICE = ComponentName("com.example.speech", "com.example.speech.RecognitionService")
 
 @Implements(Instrumentation::class)
 class DeniedSpeechInstrumentation : ShadowInstrumentation() {

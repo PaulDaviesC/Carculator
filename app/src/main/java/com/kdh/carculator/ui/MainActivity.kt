@@ -4,9 +4,12 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Toast
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import android.view.View
@@ -49,7 +52,22 @@ class MainActivity : BaseDrawerActivity() {
     private var voiceDialog: AlertDialog? = null
     private var routingJob: Job? = null
     private var explainingVoice = false
+    /** The system speech dialog: used only when Carculator's listening screen can't run. */
     private val recognizeSpeech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        onSpeechResult(result)
+    }
+    /** Carculator's listening screen, which keeps listening until the user taps Done. */
+    private val captureSpeech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == VoiceCaptureActivity.RESULT_USE_PROVIDER && pendingVoiceId != null) {
+            pendingVoiceId = null
+            Toast.makeText(this, R.string.voice_capture_fallback, Toast.LENGTH_LONG).show()
+            launchProvider()
+        } else {
+            onSpeechResult(result)
+        }
+    }
+
+    private fun onSpeechResult(result: ActivityResult) {
         val draftId = pendingVoiceId
         pendingVoiceId = null
         invalidateOptionsMenu()
@@ -73,6 +91,7 @@ class MainActivity : BaseDrawerActivity() {
             Toast.makeText(this, R.string.voice_no_result, Toast.LENGTH_LONG).show()
         }
     }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var repo: CarRepository
     private lateinit var expRepo: ExpenseRepository
@@ -149,7 +168,7 @@ class MainActivity : BaseDrawerActivity() {
         R.id.action_voice_expense -> {
             if (voiceIdle()) {
                 val prefs = getSharedPreferences("voice_entry", MODE_PRIVATE)
-                if (prefs.getBoolean("provider_explained", false)) {
+                if (prefs.getBoolean(PREF_EXPLAINED, false)) {
                     launchRecognition()
                 } else {
                     explainingVoice = true
@@ -158,7 +177,7 @@ class MainActivity : BaseDrawerActivity() {
                         .setTitle(R.string.voice_action)
                         .setMessage(R.string.voice_provider_explanation)
                         .setPositiveButton(R.string.voice_continue) { _, _ ->
-                            prefs.edit().putBoolean("provider_explained", true).apply()
+                            prefs.edit().putBoolean(PREF_EXPLAINED, true).apply()
                             launchRecognition()
                         }
                         .setNegativeButton(R.string.cancel, null)
@@ -180,15 +199,27 @@ class MainActivity : BaseDrawerActivity() {
 
     private fun launchRecognition() {
         if (pendingVoiceId != null) return
-        pendingVoiceId = UUID.randomUUID().toString()
-        invalidateOptionsMenu()
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            launchVoice(captureSpeech, Intent(this, VoiceCaptureActivity::class.java))
+        } else {
+            launchProvider()
+        }
+    }
+
+    private fun launchProvider() {
+        if (pendingVoiceId != null) return
+        launchVoice(recognizeSpeech, Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, VoiceInterpreter.MAX_HYPOTHESES)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_example))
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.voice_example)))
+    }
+
+    private fun launchVoice(launcher: ActivityResultLauncher<Intent>, intent: Intent) {
+        pendingVoiceId = UUID.randomUUID().toString()
+        invalidateOptionsMenu()
         try {
-            recognizeSpeech.launch(intent)
+            launcher.launch(intent)
         } catch (_: ActivityNotFoundException) {
             recognitionUnavailable()
         } catch (_: SecurityException) {
@@ -300,6 +331,8 @@ class MainActivity : BaseDrawerActivity() {
     private companion object {
         const val ROUTE_CHOOSE = "choose"
         const val ROUTE_UNSUPPORTED = "unsupported:"
+        /** Renamed when the listening screen arrived, so the updated explanation is shown once. */
+        const val PREF_EXPLAINED = "listening_explained"
     }
 }
 

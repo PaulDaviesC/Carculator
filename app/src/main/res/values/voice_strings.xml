@@ -1,7 +1,7 @@
 <resources>
     <string name="voice_action">Add by voice</string>
     <string name="voice_continue">Continue</string>
-    <string name="voice_provider_explanation">Your speech provider records and transcribes your request. It may process speech online under its own terms. Carculator does not record audio. Review all fields before saving.</string>
+    <string name="voice_provider_explanation">Carculator listens until you tap Done. Your phone’s speech service, usually Google, turns your speech into text and may process it online under its own terms. Android asks once for microphone access. Carculator gets only the text and doesn’t store audio. Review all fields before saving.</string>
     <string name="voice_example">Say an expense or an odometer reading, for example “Add 5000 for fuel for Etios” or “Odometer 45,000 km for Etios”.</string>
     <string name="voice_no_result">No usable speech result. Try again or add the entry manually.</string>
     <string name="voice_unavailable">Speech recognition is unavailable or not permitted. You can still add expenses manually.</string>
@@ -77,4 +77,21 @@
     <string name="odometer_delete">Delete reading %1$s</string>
     <string name="odometer_delete_confirm">Delete the reading %1$s from %2$s? This can’t be undone.</string>
     <string name="odometer_delete_initial_confirm">Delete the initial reading %1$s? The Mileage card is worked out from your readings, so it will change. This can’t be undone.</string>
+    <!-- Listening screen -->
+    <string name="voice_capture_listening">Listening…</string>
+    <string name="voice_capture_hint">Keep talking; pauses are fine. Tap Done when you’ve finished.</string>
+    <string name="voice_capture_finishing">Finishing…</string>
+    <string name="voice_capture_finishing_hint">Getting your last words.</string>
+    <string name="voice_capture_paused_title">Paused</string>
+    <string name="voice_capture_paused">Listening is paused. Tap Keep talking to continue, or Done to use what was heard.</string>
+    <string name="voice_capture_paused_background">Listening paused when you left the screen. Tap Keep talking to continue, or Done to use what was heard.</string>
+    <string name="voice_capture_paused_silence">Nothing was heard for a while, so listening paused. Tap Keep talking to continue.</string>
+    <string name="voice_capture_error_network">Couldn’t reach the speech service. Check your connection, then tap Keep talking.</string>
+    <string name="voice_capture_error">Speech recognition stopped. Tap Keep talking to try again.</string>
+    <string name="voice_capture_error_permission">Carculator can’t use the microphone. Allow microphone access in Settings, then try again.</string>
+    <string name="voice_capture_permission_title">Microphone access</string>
+    <string name="voice_capture_permission_hint">Allow microphone access so Carculator can listen until you tap Done.</string>
+    <string name="voice_capture_resume">Keep talking</string>
+    <string name="voice_capture_done">Done</string>
+    <string name="voice_capture_fallback">Microphone access is off, so your phone’s speech dialog will listen instead. It stops when you pause.</string>
 </resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Listening screen width: wide enough for the transcript and the three buttons. -->
+    <fraction name="voice_capture_min_width_major">65%</fraction>
+    <fraction name="voice_capture_min_width_minor">92%</fraction>
+</resources>
