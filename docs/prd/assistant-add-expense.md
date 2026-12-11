@@ -6,7 +6,7 @@ Add a microphone action inside Carculator. The user opens the app, taps the acti
 
 **v1 status: approved and implemented.** On 10 December 2026, the requester approved checker-converged revision [`4da09062`](https://github.com/PaulDaviesC/Carculator/blob/4da09062e4c3ef40e33088eff449254bc87e459e/docs/prd/assistant-add-expense.md). The chosen **"Add a microphone inside Carculator"** workflow replaces the earlier assistant-originated entry requirement. Approval and independent document review do not establish runtime, device, or safe-upgrade validation.
 
-**v2 status: Phases 1a and 2 implemented; phone check pending.** On 11 December 2026 the requester confirmed the v2 design and asked for Phase 2 to be implemented. Phase 1a was implemented with it as its prerequisite. The corpus gate, unit, Robolectric and real-Room tests pass, and an emulator run with a stub recognizer covered each route. The requester's phone script has not been run yet. Phase 1b waits for real transcripts. Implementation details that differ from the plan are listed in `docs/design/voice-commands-v2.md`, section 13. The section "v2 proposal: local voice command interpreter" replaces v1's fixed sentence templates with a local interpreter. The interpreter first decides the action (add an expense now; add an odometer reading next; more later), then extracts that action's fields. It came out of a three-round maker-checker review with two independent checkers. Where v2 changes a v1 rule, v2 now applies. The table "Changes to approved v1 rules" lists every v1 rule that v2 would change.
+**v2 status: Phases 1a and 2 implemented; phone check pending.** On 11 December 2026 the requester confirmed the v2 design and asked for Phase 2 to be implemented. Phase 1a was implemented with it as its prerequisite. The corpus gate, unit, Robolectric and real-Room tests pass, and an emulator run with a stub recognizer covered each route. The requester's phone script has not been run yet. Phase 1b waits for real transcripts. Later the same day the requester chose Carculator's own listening screen with a **Done** button, accepting a microphone permission (see "Listening screen"). Implementation details that differ from the plan are listed in `docs/design/voice-commands-v2.md`, section 13. The section "v2 proposal: local voice command interpreter" replaces v1's fixed sentence templates with a local interpreter. The interpreter first decides the action (add an expense now; add an odometer reading next; more later), then extracts that action's fields. It came out of a three-round maker-checker review with two independent checkers. Where v2 changes a v1 rule, v2 now applies. The table "Changes to approved v1 rules" lists every v1 rule that v2 would change.
 
 ## v2 proposal: local voice command interpreter
 
@@ -173,6 +173,31 @@ Add a microphone action inside Carculator. The user opens the app, taps the acti
   - Copied transcripts stay outside the repository until real car names and registrations are replaced with fixtures.
 - The app never reads the clipboard and never gives the recognizer bias lists. A fixed command vocabulary through `EXTRA_BIASING_STRINGS` (API 33+, no user data) would need a separate requester decision.
 
+### Listening screen
+
+**Requester decision, 11 December 2026.** On the phone, the system speech dialog ended the recording at the first pause, so longer requests were cut off. The requester chose Carculator's own listening screen with a **Done** button. That means Carculator now asks for microphone permission.
+
+1. **Opening:** after the first-use explanation, **Add by voice** opens a dialog-style listening screen over Home, if the phone has a speech service. The screen shows:
+   - the words as they are heard;
+   - a sound-level indicator;
+   - **Cancel** and **Done**.
+2. **Listening:** the screen uses `SpeechRecognizer`, the phone's speech service (usually Google), with `en-IN`, 5 results and partial results.
+   - The service still ends each utterance at a pause. The screen keeps each utterance as a segment and starts listening again straight away, until the user taps **Done**.
+   - **Done** lets the service finish the words in progress. After 2.5 seconds without them, the screen keeps the partial words instead.
+3. **Pausing:** listening pauses rather than ending silently when:
+   - the user leaves the screen;
+   - 4 listening rounds in a row hear nothing;
+   - a network or service error occurs.
+
+   A paused screen shows the reason, **Keep talking**, and **Done** (enabled once something has been heard). It never restarts recording by itself, including after the screen is recreated. After 60 seconds, listening ends as if the user tapped **Done**. The display stays on while the screen is open.
+4. **Result:** the result has the system dialog's shape, so Home routes it unchanged.
+   - Hypotheses come best first. Each joins the segments; hypothesis *i* uses each segment's *i*-th alternate where there is one.
+   - At most 5 hypotheses, each within 1,024 characters. Speech beyond the limit ends listening with what fits.
+5. **Permission:** Carculator declares `RECORD_AUDIO`, the optional `android.hardware.microphone` feature, and a `<queries>` entry for `android.speech.RecognitionService`. Nothing broader is added.
+   - Android asks once, from the listening screen.
+   - If the user denies it, or the phone has no speech service, Home opens the system speech dialog instead (the v1 behavior). A message explains that the dialog stops at pauses.
+6. **Privacy:** audio goes only to the speech service. Carculator receives text, stores no audio and logs nothing. The first-use explanation is reworded and shown once more under a new preference key.
+
 ### Evaluation gate
 
 - **Corpus:** each case carries:
@@ -230,6 +255,9 @@ Add a microphone action inside Carculator. The user opens the app, taps the acti
 | Decisions and alternatives: Parsing; Currency and matching | Superseded by "Decision" above. INR-only, today's date, and no automatic creation of cars or categories stay. |
 | Out of scope | Voice odometer readings move into scope (Phase 2). Edit, delete and query commands, multiple records per sentence, spoken dates, non-English parsing, and automatic creation of cars or categories stay out. The odometer history delete and live cards are deliberate manual-path changes. Manual conversion and validation stay unchanged. |
 | Validation criteria | Add the evaluation gate, the odometer real-Room checks, and the phone script above. |
+| Behavior 2; capture rule 2; Decisions: Recognition API | Superseded by "Listening screen". Carculator runs its own `SpeechRecognizer` screen and holds `RECORD_AUDIO`; the system dialog becomes the fallback. |
+| Validation: Existing behavior and build (manifest check) | The merged manifest adds exactly `RECORD_AUDIO`, the optional microphone feature, the recognition-service query and the private `VoiceCaptureActivity`. There is no network, foreground-service or exported-component change. |
+| Validation: Actual speech on the user's phone | Add these checks: a request with a pause in the middle, **Done** mid-sentence, leaving the screen while listening, and denying then allowing microphone access. |
 
 ### Review record
 

@@ -436,3 +436,5 @@ Phases 1a and 2 shipped together, so the Phase 1a mapping in section 5.4 (odomet
   - the plausibility gate blocks a same-day 4,50,000 km reading;
   - the chooser survives rotation;
   - the unsupported dialog appears.
+
+**Added after the plan: the listening screen.** The requester asked for a **Done** button instead of the system dialog's stop-at-pause. `VoiceCaptureActivity` runs `SpeechRecognizer` and keeps each pause-separated utterance as a segment. It restarts listening until **Done**, and returns `EXTRA_RESULTS` in the system dialog's shape (`VoiceCaptureActivity.combine`). `MainActivity` opens it when a recognition service is visible. It falls back to the system dialog when there is no service, or when the screen returns `RESULT_USE_PROVIDER` because microphone access was denied. The rules are in the PRD section "Listening screen".
