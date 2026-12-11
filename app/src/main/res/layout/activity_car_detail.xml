@@ -22,17 +22,35 @@
             android:paddingTop="16dp"
             android:paddingBottom="8dp"/>
 
-        <!-- Latest odometer as secondary status -->
-        <TextView
-            android:id="@+id/tvLatestOdo"
+        <!-- Latest odometer as secondary status, with the reading history (delete is the undo) -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.KDH.LabelSmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="12dp"
-            android:drawablePadding="6dp"/>
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="4dp">
+
+            <TextView
+                android:id="@+id/tvLatestOdo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAppearance="@style/TextAppearance.KDH.LabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:paddingStart="16dp"
+                android:paddingEnd="8dp"
+                android:drawablePadding="6dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/ibOdometerHistory"
+                style="@style/Widget.KDH.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/odometer_history"
+                android:text="@string/odometer_history_short"/>
+        </LinearLayout>
 
         <!-- Metric cards row -->
         <LinearLayout

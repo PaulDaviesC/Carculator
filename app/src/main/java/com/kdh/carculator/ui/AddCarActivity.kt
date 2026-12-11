@@ -107,7 +107,7 @@ class AddCarActivity : BaseDrawerActivity() {
                             readingMeters = initialMeters,
                             readingAtEpochMs = now,
                             source = "USER",
-                            note = "Initial odometer at creation",
+                            note = INITIAL_NOTE,
                             createdAtEpochMs = now
                         )
                         odoRepo.add(baseLog)
@@ -122,5 +122,10 @@ class AddCarActivity : BaseDrawerActivity() {
 
     private fun updateAcqDateLabel() {
         binding.tvAcqDate.text = "Acquisition: " + Formatters.formatDateTime(acqDateEpochMs)
+    }
+
+    companion object {
+        /** Note on the reading written when a car is created; the history list labels it "Initial". */
+        const val INITIAL_NOTE = "Initial odometer at creation"
     }
 }

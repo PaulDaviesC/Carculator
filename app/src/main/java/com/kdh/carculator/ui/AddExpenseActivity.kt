@@ -1,9 +1,13 @@
 package com.kdh.carculator.ui
 
 import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.activity.addCallback
+import androidx.core.view.GravityCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.DynamicColors
 import com.kdh.carculator.databinding.ActivityAddExpenseBinding
@@ -19,6 +23,7 @@ import java.util.Calendar
 import java.util.UUID
 
 class AddExpenseActivity : BaseDrawerActivity() {
+    private var voiceEditor: VoiceExpenseEditor? = null
     private lateinit var binding: ActivityAddExpenseBinding
     private lateinit var repo: ExpenseRepository
     private lateinit var catRepo: ExpenseCategoryRepository
@@ -37,6 +42,27 @@ class AddExpenseActivity : BaseDrawerActivity() {
         repo = ExpenseRepository(this)
         catRepo = ExpenseCategoryRepository(this)
         settingsRepo = SettingsRepository(this)
+
+        if (intent.getBooleanExtra(EXTRA_VOICE_MODE, false)) {
+            val id = intent.getStringExtra(EXTRA_VOICE_ID)
+            val hypotheses = VoiceReviewUi.hypotheses(intent.getStringArrayListExtra(EXTRA_VOICE_HYPOTHESES),
+                intent.getStringExtra(EXTRA_VOICE_TEXT))
+            val validId = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+            if (!validId || hypotheses == null) {
+                finish()
+                return
+            }
+            val editor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, hypotheses,
+                savedInstanceState?.getBundle("voiceEditor"))
+            voiceEditor = editor
+            // Back is Cancel, so an odometer draft queued from this form still opens.
+            onBackPressedDispatcher.addCallback(this) {
+                val drawer = baseBinding.drawerLayout
+                if (drawer.isDrawerOpen(GravityCompat.START)) drawer.closeDrawer(GravityCompat.START)
+                else editor.cancel()
+            }
+            return
+        }
 
         val carId = intent.getStringExtra("carId")
         if (carId == null) { finish(); return }
@@ -197,5 +223,29 @@ class AddExpenseActivity : BaseDrawerActivity() {
 
     private fun updateSelectedDateLabel() {
         binding.tvSelectedDate.text = Formatters.formatDateTime(selectedEpochMs)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        voiceEditor?.let { outState.putBundle("voiceEditor", it.saveState()) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDrawerNavigation() {
+        if (voiceEditor != null) finish()
+    }
+
+    companion object {
+        private const val EXTRA_VOICE_MODE = "voiceCreate"
+        private const val EXTRA_VOICE_ID = "voiceDraftId"
+        private const val EXTRA_VOICE_TEXT = "voiceText"
+        private const val EXTRA_VOICE_HYPOTHESES = "voiceHypotheses"
+
+        /** [hypotheses] are the recognizer's results, best first; the first one is the transcript. */
+        fun voiceIntent(context: Context, draftId: String, hypotheses: List<String>): Intent =
+            Intent(context, AddExpenseActivity::class.java)
+                .putExtra(EXTRA_VOICE_MODE, true)
+                .putExtra(EXTRA_VOICE_ID, draftId)
+                .putExtra(EXTRA_VOICE_TEXT, hypotheses.first())
+                .putStringArrayListExtra(EXTRA_VOICE_HYPOTHESES, ArrayList(hypotheses))
     }
 }

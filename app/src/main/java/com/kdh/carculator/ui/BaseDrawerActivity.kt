@@ -8,12 +8,14 @@ import android.view.ViewGroup
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.DynamicColors
 import com.kdh.carculator.R
 import com.kdh.carculator.databinding.ActivityBaseDrawerBinding
 import com.kdh.carculator.repo.CarRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 
@@ -26,6 +28,16 @@ abstract class BaseDrawerActivity : AppCompatActivity() {
         baseBinding = ActivityBaseDrawerBinding.inflate(layoutInflater)
         super.setContentView(baseBinding.root)
         setSupportActionBar(baseBinding.toolbar)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // DrawerLayout lays children out by their margins and ignores its own padding, so the
+        // insets must pad the content wrapper. Padding the DrawerLayout left the toolbar (and its
+        // voice action) under the status bar. Insets are passed on so NavigationView can apply them.
+        ViewCompat.setOnApplyWindowInsetsListener(baseBinding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            baseBinding.contentRoot.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = getString(R.string.app_name)
 
@@ -35,6 +47,7 @@ abstract class BaseDrawerActivity : AppCompatActivity() {
         toggle.syncState()
 
         baseBinding.navigationView.setNavigationItemSelectedListener { item ->
+            onDrawerNavigation()
             when (item.itemId) {
                 R.id.nav_home -> {
                     baseBinding.drawerLayout.closeDrawer(GravityCompat.START)
@@ -59,7 +72,7 @@ abstract class BaseDrawerActivity : AppCompatActivity() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
+        lifecycleScope.launch {
             val repo = CarRepository(this@BaseDrawerActivity)
             repo.observeCars().collectLatest { cars ->
                 val menu = baseBinding.navigationView.menu
@@ -72,6 +85,8 @@ abstract class BaseDrawerActivity : AppCompatActivity() {
             }
         }
     }
+
+    protected open fun onDrawerNavigation() = Unit
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)

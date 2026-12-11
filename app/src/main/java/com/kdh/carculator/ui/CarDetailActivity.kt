@@ -97,6 +97,9 @@ class CarDetailActivity : BaseDrawerActivity() {
             i.putExtra("carId", carId)
             startActivity(i)
         }
+        binding.ibOdometerHistory.setOnClickListener {
+            startActivity(Intent(this, OdometerHistoryActivity::class.java).putExtra("carId", carId))
+        }
         binding.fabAddExpense.setOnClickListener {
             val i = Intent(this, AddExpenseActivity::class.java)
             i.putExtra("carId", carId)
@@ -109,16 +112,24 @@ class CarDetailActivity : BaseDrawerActivity() {
             val currency = s?.currencyCode ?: "INR"
             displayCurrencyCode = currency
             currencyFormatter.currency = java.util.Currency.getInstance(currency)
-            val latest = odoRepo.latest(carId)
-            binding.tvLatestOdo.text = latest?.let {
-                val dist = Formatters.formatDistance(it.readingMeters, unit)
-                val ts = Formatters.formatDateTime(it.readingAtEpochMs)
-                "Odometer: $dist  ·  $ts"
-            } ?: "No odometer readings"
+            // Both odometer cards follow the table, so adding or deleting a reading refreshes them.
+            launch {
+                odoRepo.observeLatest(carId).collect { latest ->
+                    binding.tvLatestOdo.text = latest?.let {
+                        val dist = Formatters.formatDistance(it.readingMeters, unit)
+                        val ts = Formatters.formatDateTime(it.readingAtEpochMs)
+                        "Odometer: $dist  ·  $ts"
+                    } ?: "No odometer readings"
+                }
+            }
+            launch {
+                odoRepo.observeTotalDistance(carId).collect { meters ->
+                    binding.tvSummaryMileage.text = Formatters.formatDistance(meters, unit)
+                }
+            }
 
             val totalsFlow = expRepo.observeTotalsByCar(carId)
             val cpuFlow = expRepo.observeCostPerUnitByCar(carId)
-            val distanceMeters = odoRepo.totalDistanceMeters(carId)
             val nf = NumberFormat.getCurrencyInstance(Locale.getDefault())
             nf.currency = java.util.Currency.getInstance(currency)
 
@@ -128,7 +139,6 @@ class CarDetailActivity : BaseDrawerActivity() {
                     binding.tvSummaryTotalCost.text = nf.format(totalForCurrency / 100.0)
                 }
             }
-            binding.tvSummaryMileage.text = Formatters.formatDistance(distanceMeters, unit)
             launch {
                 cpuFlow.collect { rows ->
                     val row = rows.find { it.currencyCode == currency }
@@ -264,8 +274,6 @@ class CarDetailActivity : BaseDrawerActivity() {
         }
 
         binding.tvHeader.text = "Car"
-
-        loadInitialExpenses()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -395,14 +403,32 @@ class CarDetailActivity : BaseDrawerActivity() {
     private fun loadInitialExpenses() {
         isLoading = true
         lifecycleScope.launch {
-            val page = expRepo.pageInitialByCar(carId, 10)
+            val page = expRepo.pageInitialByCar(carId, 10).toMutableList()
+            val savedId = intent.getStringExtra("savedExpenseId")
+            val saved = savedId?.let { expRepo.getById(it) }?.takeIf { it.carId == carId }
+            var lastPageSize = page.size
+            var savedLoaded = page.any { it.id == savedId }
+            while (saved != null && !savedLoaded && lastPageSize == 10) {
+                val last = page.last()
+                val next = expRepo.pageAfterByCar(carId, last.occurredAtEpochMs, last.id, 10)
+                page.addAll(next)
+                lastPageSize = next.size
+                savedLoaded = next.any { it.id == savedId }
+            }
             allRows = buildGrouped(page)
             expandedHeaders.clear()
+            saved?.let {
+                expandedHeaders += SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(it.occurredAtEpochMs))
+            }
             recomputeHeaderTotals()
-            expensesAdapter.submitList(computeVisibleRows())
+            val visibleRows = computeVisibleRows()
+            expensesAdapter.submitList(visibleRows) {
+                val position = visibleRows.indexOfFirst { it is ExpenseRow.Item && it.expense.id == savedId }
+                if (position >= 0) binding.recyclerExpenses.scrollToPosition(position)
+            }
             updateEmptyState()
             maybeLoadMoreToFill()
-            if (page.size < 10) reachedEnd = true
+            if (lastPageSize < 10) reachedEnd = true
             isLoading = false
         }
     }

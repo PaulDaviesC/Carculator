@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- On-screen interpretation panel and Copy transcript. Debug builds only (PRD v2 "Privacy"). -->
+    <bool name="voice_debug_tools">false</bool>
+</resources>

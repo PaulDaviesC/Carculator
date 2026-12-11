@@ -12,6 +12,63 @@
         android:padding="24dp">
 
         <LinearLayout
+            android:id="@+id/voiceFields"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/tvVoiceTranscript"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.KDH.Body"/>
+            <TextView
+                android:id="@+id/tvVoiceStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/voice_review"/>
+            <Button
+                android:id="@+id/btnVoiceRetry"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/voice_retry"
+                android:visibility="gone"/>
+            <Button
+                android:id="@+id/btnVoiceOdometer"
+                style="@style/Widget.KDH.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/voice_add_as_odometer"
+                android:visibility="gone"/>
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/cgVoiceSuggestions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:contentDescription="@string/voice_suggestions"
+                android:visibility="gone"/>
+            <include
+                android:id="@+id/voiceDebug"
+                layout="@layout/voice_debug_panel"/>
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:labelFor="@id/spVoiceCar"
+                android:text="@string/voice_car"/>
+            <Spinner
+                android:id="@+id/spVoiceCar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:layout_marginBottom="16dp"/>
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
@@ -122,6 +179,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/category"
+            android:labelFor="@id/spCategory"
             android:textAppearance="@style/TextAppearance.KDH.Label"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginTop="24dp"/>

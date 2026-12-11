@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- PRD v2 "Listening screen": Carculator listens until the user taps Done. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
     <application
         android:name=".App"
         android:allowBackup="true"
@@ -10,6 +18,13 @@
         android:theme="@style/Theme.KDH">
         <activity android:name=".ui.AddExpenseActivity" android:exported="false" />
         <activity android:name=".ui.AddOdometerActivity" android:exported="false" />
+        <activity
+            android:name=".ui.VoiceCaptureActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:label="@string/voice_action"
+            android:theme="@style/Theme.KDH.VoiceCapture" />
+        <activity android:name=".ui.OdometerHistoryActivity" android:exported="false" />
         <activity android:name=".ui.AddCarActivity" android:exported="false" />
         <activity android:name=".ui.CarDetailActivity" android:exported="false" />
         <activity android:name=".ui.ExpenseListActivity" android:exported="false" />

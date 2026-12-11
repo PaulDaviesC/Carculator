@@ -1,5 +1,7 @@
 package com.kdh.carculator.ui
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
@@ -13,6 +15,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 class AddOdometerActivity : BaseDrawerActivity() {
+    private var voiceEditor: VoiceOdometerEditor? = null
     private lateinit var binding: ActivityAddOdometerBinding
     private lateinit var repo: OdometerRepository
     private lateinit var settingsRepo: SettingsRepository
@@ -24,6 +27,19 @@ class AddOdometerActivity : BaseDrawerActivity() {
         setContentView(binding.root)
         repo = OdometerRepository(this)
         settingsRepo = SettingsRepository(this)
+
+        if (intent.getBooleanExtra(EXTRA_VOICE_MODE, false)) {
+            val id = intent.getStringExtra(EXTRA_VOICE_ID)
+            val hypotheses = VoiceReviewUi.hypotheses(intent.getStringArrayListExtra(EXTRA_VOICE_HYPOTHESES), null)
+            val validId = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+            if (!validId || hypotheses == null) {
+                finish()
+                return
+            }
+            voiceEditor = VoiceOdometerEditor(this, binding, repo, id!!, hypotheses,
+                savedInstanceState?.getBundle("voiceEditor"))
+            return
+        }
 
         val carId = intent.getStringExtra("carId")
         if (carId == null) { finish(); return }
@@ -62,5 +78,27 @@ class AddOdometerActivity : BaseDrawerActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        voiceEditor?.let { outState.putBundle("voiceEditor", it.saveState()) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDrawerNavigation() {
+        if (voiceEditor != null) finish()
+    }
+
+    companion object {
+        private const val EXTRA_VOICE_MODE = "voiceCreate"
+        private const val EXTRA_VOICE_ID = "voiceDraftId"
+        private const val EXTRA_VOICE_HYPOTHESES = "voiceHypotheses"
+
+        /** Voice mode: the draft id becomes the saved reading's id, so Save is idempotent. */
+        fun voiceIntent(context: Context, draftId: String, hypotheses: List<String>): Intent =
+            Intent(context, AddOdometerActivity::class.java)
+                .putExtra(EXTRA_VOICE_MODE, true)
+                .putExtra(EXTRA_VOICE_ID, draftId)
+                .putStringArrayListExtra(EXTRA_VOICE_HYPOTHESES, ArrayList(hypotheses))
     }
 }
