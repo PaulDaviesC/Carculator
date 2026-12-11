@@ -406,6 +406,7 @@ JAVA_HOME=<JDK 21> ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assemble
 | Recall loss from strict car rules ("add 5000 for Etios fuel" gives a chip) | Accepted in the PRD. The corpus reports the chip rate so it can be revisited with evidence. |
 | Debug-variant package suffix (`.debug`) | Committed: debug builds install as `com.kdh.carculator.debug` beside the existing app, so phone checks never touch real data. |
 | `EXTRA_BIASING_STRINGS` with a fixed command vocabulary | Not planned. Needs a separate requester decision (PRD "Privacy"). |
+| Years spoken as the only bare number ("add insurance for 2025 for Etios" prefills INR 2,025.00) | Open, needs the requester's decision. The PRD lists years as a required corpus edge case but gives no rule, and every rule found also changes some real amounts, such as a bare "fuel 2000 for Etios". Options are in the PR #1 review thread. The corpus has no year case until then. |
 | PRD v2 approval | Accepted for implementation on 11 December 2026. Phases 1a and 2 are implemented together; 1b waits for real transcripts. |
 
 ## 13. As built (Phases 1a and 2, 11 December 2026)
