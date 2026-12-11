@@ -2,6 +2,8 @@ package com.kdh.carculator.ui
 
 import android.content.Intent
 import android.view.View
+import androidx.core.view.GravityCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.google.common.truth.Truth.assertThat
 import com.kdh.carculator.R
@@ -197,6 +199,34 @@ class AddExpenseActivityTest {
         fixture.await { binding(controller).btnSave.isEnabled }
         controller.get().onBackPressedDispatcher.onBackPressed()
         assertThat(controller.get().isFinishing).isTrue()
+        assertThat(shadowOf(controller.get()).nextStartedActivity).isNull()
+        assertThat(rows()).isEmpty()
+    }
+
+    @Test fun backLikeCancelOpensTheQueuedOdometerDraft() {
+        val controller = open("fuel 3000 rupees for Etios odometer 45000")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        form.btnVoiceOdometer.performClick()
+        // With the drawer open, Back only closes the drawer and keeps the form.
+        val drawer = controller.get().findViewById<DrawerLayout>(R.id.drawerLayout)
+        drawer.openDrawer(GravityCompat.START, false)
+        var drawerState = DrawerLayout.STATE_IDLE
+        drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerStateChanged(newState: Int) { drawerState = newState }
+        })
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        assertThat(drawerState).isEqualTo(DrawerLayout.STATE_SETTLING)
+        assertThat(controller.get().isFinishing).isFalse()
+        assertThat(shadowOf(controller.get()).nextStartedActivity).isNull()
+        // Robolectric doesn't draw, so the closing animation never settles by itself.
+        drawer.closeDrawer(GravityCompat.START, false)
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        assertThat(controller.get().isFinishing).isTrue()
+        val started = shadowOf(controller.get()).nextStartedActivity
+        assertThat(started.component!!.className).isEqualTo(AddOdometerActivity::class.java.name)
+        assertThat(started.getStringArrayListExtra("voiceHypotheses"))
+            .containsExactly("fuel 3000 rupees for Etios odometer 45000")
         assertThat(rows()).isEmpty()
     }
 

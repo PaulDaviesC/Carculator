@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.activity.addCallback
+import androidx.core.view.GravityCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.DynamicColors
 import com.kdh.carculator.databinding.ActivityAddExpenseBinding
@@ -50,8 +52,15 @@ class AddExpenseActivity : BaseDrawerActivity() {
                 finish()
                 return
             }
-            voiceEditor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, hypotheses,
+            val editor = VoiceExpenseEditor(this, binding, repo, catRepo, id!!, hypotheses,
                 savedInstanceState?.getBundle("voiceEditor"))
+            voiceEditor = editor
+            // Back is Cancel, so an odometer draft queued from this form still opens.
+            onBackPressedDispatcher.addCallback(this) {
+                val drawer = baseBinding.drawerLayout
+                if (drawer.isDrawerOpen(GravityCompat.START)) drawer.closeDrawer(GravityCompat.START)
+                else editor.cancel()
+            }
             return
         }
 

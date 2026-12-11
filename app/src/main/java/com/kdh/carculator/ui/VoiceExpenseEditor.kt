@@ -91,10 +91,7 @@ internal class VoiceExpenseEditor(
                 showDate()
             }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
         }
-        binding.btnCancel.setOnClickListener {
-            if (pendingOdometer) activity.startActivity(odometerIntent())
-            activity.finish()
-        }
+        binding.btnCancel.setOnClickListener { cancel() }
         binding.btnVoiceOdometer.setOnClickListener {
             pendingOdometer = true
             if (odometerDraftId == null) odometerDraftId = java.util.UUID.randomUUID().toString()
@@ -202,6 +199,12 @@ internal class VoiceExpenseEditor(
         }
         binding.btnVoiceOdometer.visibility = if (offerOdometer && !pendingOdometer) View.VISIBLE else View.GONE
         binding.tvVoiceStatus.text = parts.joinToString("\n\n")
+    }
+
+    /** Cancel and Back (v1 behavior 11): discard this draft, then open a queued odometer draft. */
+    fun cancel() {
+        if (pendingOdometer) activity.startActivity(odometerIntent())
+        activity.finish()
     }
 
     private fun odometerIntent(): Intent {
