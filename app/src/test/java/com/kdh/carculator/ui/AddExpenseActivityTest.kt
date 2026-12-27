@@ -50,10 +50,6 @@ class AddExpenseActivityTest {
     private fun rows() = runBlocking { fixture.db.expenseDao().listAllForCar(fixture.car.id) }
 
     @Test fun prefillIsUnsavedINRAndEditsSurviveListEmissionsAndRotation() {
-        runBlocking {
-            val settings = fixture.db.appSettingsDao().get()!!
-            fixture.db.appSettingsDao().update(settings.copy(currencyCode = "USD"))
-        }
         val controller = open()
         var form = binding(controller)
         fixture.await { form.btnSave.isEnabled }
@@ -286,7 +282,7 @@ class AddExpenseActivityTest {
         fixture.await { rows().single().amountMinor == 1500L }
     }
     @Test fun suggestionChipsChangeNothingUntilTapped() {
-        val controller = open("Please just put 5000 fuel Etios")
+        val controller = open("Please just put 5000 fuel Ethios")
         val form = binding(controller)
         fixture.await { form.cgVoiceSuggestions.childCount == 1 }
         assertThat(form.etAmountMinor.text.toString()).isEqualTo("5000.00")
@@ -333,7 +329,7 @@ class AddExpenseActivityTest {
         fixture.await { form.btnSave.isEnabled }
         assertThat(form.etOdometerMeters.text.toString()).isEmpty()
         assertThat(form.tvVoiceStatus.text.toString()).contains("Heard 45,000 km — not saved")
-        assertThat(form.tvVoiceStatus.text.toString()).contains("set to now")
+        assertThat(form.tvVoiceStatus.text.toString()).contains("Spoken date applied")
         form.btnVoiceOdometer.performClick()
         assertThat(form.btnVoiceOdometer.visibility).isEqualTo(View.GONE)
         assertThat(form.tvVoiceStatus.text.toString()).contains("opens after you save")
@@ -346,6 +342,43 @@ class AddExpenseActivityTest {
         assertThat(started[0].getStringArrayListExtra("voiceHypotheses"))
             .containsExactly("fuel 3000 rupees for Etios odometer 45000 yesterday")
         assertThat(rows().single().odometerAtMeters).isNull()
+    }
+
+    @Test fun configuredUsdIsShownAndSavedOnTheVoiceDraft() {
+        runBlocking {
+            val settings = fixture.db.appSettingsDao().get()!!
+            fixture.db.appSettingsDao().update(settings.copy(currencyCode = "USD"))
+        }
+        val controller = open("Please add 5000 as cost of fuel for Etios")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.tvCurrency.text.toString()).isEqualTo("USD")
+        form.btnSave.performClick()
+        fixture.await { controller.get().isFinishing }
+        assertThat(rows().single().currencyCode).isEqualTo("USD")
+    }
+
+    @Test fun decimalAmountPrefillsAndReparseResetsSpokenDate() {
+        val controller = open("paid 12.50 for fuel yesterday")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.etAmountMinor.text.toString()).isEqualTo("12.50")
+        val yesterday = form.tvSelectedDate.text.toString()
+        form.etVoiceTranscript.setText("paid 20 for fuel")
+        form.btnVoiceReparse.performClick()
+        fixture.await { form.etAmountMinor.text.toString() == "20.00" }
+        assertThat(form.tvSelectedDate.text.toString()).isNotEqualTo(yesterday)
+        assertThat(rows()).isEmpty()
+    }
+
+    @Test fun tappingOneAmountConflictChipClearsTheOthers() {
+        val form = binding(open("add 5000 and 2000 for fuel"))
+        fixture.await { form.cgVoiceSuggestions.childCount >= 2 }
+        assertThat(form.etAmountMinor.text.toString()).isEmpty()
+        (form.cgVoiceSuggestions.getChildAt(0) as com.google.android.material.chip.Chip).performClick()
+        fixture.await { form.etAmountMinor.text.toString().isNotEmpty() }
+        assertThat(form.cgVoiceSuggestions.childCount).isEqualTo(0)
+        assertThat(rows()).isEmpty()
     }
 
     @Test fun debugPanelIsOptInAndCopyMarksTheClipSensitive() {

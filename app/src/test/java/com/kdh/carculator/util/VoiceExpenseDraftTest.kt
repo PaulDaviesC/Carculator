@@ -21,7 +21,8 @@ class VoiceExpenseDraftTest {
     }
 
     @Test fun missingOrAmbiguousCarIsNotInferred() {
-        assertThat(resolve("add 5000 as cost of Fuel").carId).isNull()
+        // Sole active car is selected when none is named.
+        assertThat(resolve("add 5000 as cost of Fuel").carId).isEqualTo("etios")
         assertThat(resolve("add 5000 as fuel cost for Etios",
             listOf(car, car.copy(id = "other", registrationNumber = "OTHER"))).carId).isNull()
         assertThat(resolve("add 5000 as fuel cost for Etio").carId).isNull()

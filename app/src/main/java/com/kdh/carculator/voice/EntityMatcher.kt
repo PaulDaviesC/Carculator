@@ -30,8 +30,10 @@ object EntityMatcher {
         val archivedCars: List<Candidate>,
         /** Token index of a 4-digit number to the active cars whose registration ends with it. */
         val last4: Map<Int, Set<String>>,
-        /** Every 4-digit registration ending, archived cars included: these numbers are never money. */
-        val anyLast4: Set<String>
+        /** Every 4-digit registration ending of an **active** car: these numbers are never money. */
+        val anyLast4: Set<String>,
+        /** Near-miss car names, offered only as chips. */
+        val fuzzyCars: List<Candidate> = emptyList()
     )
 
     fun match(norms: List<String>, catalog: VoiceCatalog): Result {
@@ -60,19 +62,75 @@ object EntityMatcher {
         val claimed = (finalCars + finalCategories).flatMap { it.first..it.last }.toSet()
         val endings = HashMap<String, MutableSet<String>>()
         val anyLast4 = HashSet<String>()
-        for (car in catalog.cars + catalog.archivedCars) {
+        // Archived registrations must not swallow a matching expense amount such as "paid 1234 for fuel".
+        for (car in catalog.cars) {
             val key = VoiceNormalizer.registrationKey(car.registrationNumber)
             if (key.length <= 4) continue
             val ending = key.takeLast(4)
             if (!ending.all { it.isDigit() }) continue
             anyLast4 += ending
-            if (car.archivedAtEpochMs == null) endings.getOrPut(ending) { mutableSetOf() } += car.id
+            endings.getOrPut(ending) { mutableSetOf() } += car.id
         }
         val last4 = norms.indices.filter { it !in claimed }.mapNotNull { index ->
             endings[norms[index].replace(",", "")]?.let { index to it.toSet() }
         }.toMap()
         val archived = carCandidates(norms, catalog.archivedCars)
-        return Result(finalCars, finalCategories, archived, last4, anyLast4)
+        val fuzzy = if (finalCars.isEmpty()) fuzzyCarCandidates(norms, catalog.cars, claimed) else emptyList()
+        return Result(finalCars, finalCategories, archived, last4, anyLast4, fuzzy)
+    }
+
+    /**
+     * Damerau-Levenshtein distance ≤ 1, or a silent-h phonetic fold (`Ethios` → `Etios`),
+     * against active car names of at least 5 characters. Never resolves; chips only.
+     */
+    private fun fuzzyCarCandidates(norms: List<String>, cars: List<Car>, claimed: Set<Int>): List<Candidate> {
+        val names = cars.mapNotNull { car ->
+            val key = car.name?.let { VoiceNormalizer.nameKey(it).joinToString(" ") }.orEmpty()
+            if (key.length >= 5) car.id to key else null
+        }
+        if (names.isEmpty()) return emptyList()
+        val found = mutableListOf<Candidate>()
+        for (start in norms.indices) {
+            if (start in claimed) continue
+            for (end in start until minOf(norms.size, start + MAX_NAME_TOKENS)) {
+                if ((start..end).any { it in claimed }) break
+                val window = norms.subList(start, end + 1).joinToString(" ")
+                if (window.length < 5) continue
+                val hits = names.filter { (_, name) -> nearMiss(window, name) }.map { it.first }.toSet()
+                if (hits.size == 1) found += Candidate(Kind.CAR, start, end, hits, byRegistration = false)
+                if (hits.size > 1) return emptyList()
+            }
+        }
+        val ids = found.flatMap { it.ids }.distinct()
+        if (ids.size != 1) return emptyList()
+        return found.filter { it.ids == setOf(ids[0]) }.take(1)
+    }
+
+    private fun nearMiss(spoken: String, name: String): Boolean {
+        if (spoken == name) return false
+        if (damerau(spoken, name) == 1) return true
+        val foldSpoken = spoken.replace("h", "")
+        val foldName = name.replace("h", "")
+        return foldSpoken == foldName && spoken != name
+    }
+
+    /** Damerau-Levenshtein distance, capped at 2 for speed. */
+    internal fun damerau(a: String, b: String): Int {
+        if (a == b) return 0
+        if (kotlin.math.abs(a.length - b.length) > 1) return 2
+        val dp = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) dp[i][0] = i
+        for (j in 0..b.length) dp[0][j] = j
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[i][j] = minOf(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    dp[i][j] = minOf(dp[i][j], dp[i - 2][j - 2] + 1)
+                }
+            }
+        }
+        return dp[a.length][b.length]
     }
 
     private fun carCandidates(norms: List<String>, cars: List<Car>): List<Candidate> {

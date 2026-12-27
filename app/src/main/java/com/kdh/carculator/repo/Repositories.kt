@@ -95,7 +95,8 @@ class ExpenseRepository(context: Context) {
 
     suspend fun addVoice(expense: Expense): Expense = db.withTransaction {
         dao.getById(expense.id)?.let { return@withTransaction it }
-        if (expense.amountMinor <= 0 || expense.currencyCode != "INR") {
+        val configured = db.appSettingsDao().get()?.currencyCode ?: "INR"
+        if (expense.amountMinor <= 0 || expense.currencyCode != configured) {
             throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.INVALID_AMOUNT)
         }
         val car = db.carDao().getById(expense.carId)
@@ -106,7 +107,7 @@ class ExpenseRepository(context: Context) {
             throw VoiceExpenseSaveException(VoiceExpenseSaveException.Reason.CATEGORY_UNAVAILABLE)
         }
         val budget = dao.listAllForCar(expense.carId).asSequence()
-            .filter { it.currencyCode == "INR" }
+            .filter { it.currencyCode == expense.currencyCode }
             .fold(BigInteger.valueOf(expense.amountMinor)) { sum, row ->
                 sum + BigInteger.valueOf(row.amountMinor).abs()
             }

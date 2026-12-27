@@ -64,6 +64,6 @@ class EntityMatcherTest {
         val old = Car("old", "KA 09 ZZ 0002", "Etios Old", 1, 2)
         assertThat(interpret("add 300 fuel Etios Old", listOf(etios, old), listOf(fuel)).car).isEqualTo(Slot.Unresolved)
         assertThat(interpret("add 300 fuel Etios", listOf(etios, old), listOf(fuel)).car)
-            .isEqualTo(Slot.Suggested("etios", SuggestReason.MARKERLESS))
+            .isEqualTo(Slot.Resolved("etios"))
     }
 }

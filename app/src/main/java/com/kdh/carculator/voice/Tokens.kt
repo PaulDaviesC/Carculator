@@ -10,8 +10,9 @@ data class Token(val raw: String, val norm: String)
 object VoiceNormalizer {
     const val MAX_TRANSCRIPT_LENGTH = 1024
 
-    private val gluedPrefix = Regex("^(₹|\\$|rs\\.?|inr|usd)([0-9][0-9,]*(?:\\.[0-9]+)?k?)$")
-    private val gluedSuffix = Regex("^([0-9][0-9,]*(?:\\.[0-9]+)?)(₹|\\$|rs|inr|km|kms|l|ltr|litres?|liters?)$")
+    private val gluedPrefix = Regex("^(₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp)([0-9][0-9,]*(?:\\.[0-9]+)?k?)$")
+    private val gluedSuffix = Regex("^([0-9][0-9,]*(?:\\.[0-9]+)?)(₹|\\$|€|£|rs|inr|eur|gbp|km|kms|l|ltr|litres?|liters?)$")
+    private val leadingDecimal = Regex("^\\.[0-9]{1,2}$")
     private const val EDGE_PUNCTUATION = ".,!?;:\"'()[]{}“”‘’…"
 
     fun tokenize(text: String): List<Token> {
@@ -53,6 +54,11 @@ object VoiceNormalizer {
     }
 
     private fun clean(value: String): String {
+        val strippedTerminator = value.trimEnd { it in EDGE_PUNCTUATION }
+        // Keep a leading decimal point so ".5" stays half, not 5.
+        if (leadingDecimal.matches(strippedTerminator) || leadingDecimal.matches(value)) {
+            return if (leadingDecimal.matches(value)) value else strippedTerminator
+        }
         val trimmed = value.trim { it in EDGE_PUNCTUATION }
         return if (trimmed == "&") "and" else trimmed
     }

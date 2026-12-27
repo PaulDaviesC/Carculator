@@ -22,7 +22,7 @@ object AddExpenseSpec : IntentSpec {
             bare == BareNumber.CHIP && money is Slot.Suggested -> money
             else -> Slot.Unresolved
         }
-        return VoiceCommand.AddExpense(analysis.car, amount, analysis.category)
+        return VoiceCommand.AddExpense(analysis.car, amount, analysis.category, analysis.occurredAt)
     }
 }
 
@@ -42,6 +42,6 @@ object AddOdometerSpec : IntentSpec {
                 SpokenDistance(analysis.bareNumber, analysis.distanceUnit, unitSpoken = false), SuggestReason.BARE_NUMBER)
             else -> Slot.Unresolved
         }
-        return VoiceCommand.AddOdometerReading(analysis.car, distance)
+        return VoiceCommand.AddOdometerReading(analysis.car, distance, analysis.occurredAt)
     }
 }

@@ -182,6 +182,21 @@ class AddOdometerActivityTest {
         assertThat(rows().single().readingMeters).isEqualTo(8_046_720L)
     }
 
+    @Test fun spokenDateIsVisibleEditableAndReparseClearsAStaleReading() {
+        val controller = open("odometer 45000 yesterday")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.tvSelectedDate.visibility).isEqualTo(View.VISIBLE)
+        assertThat(form.tvSelectedDate.text.toString()).isNotEmpty()
+        assertThat(form.btnPickDate.visibility).isEqualTo(View.VISIBLE)
+        val spokenDate = form.tvSelectedDate.text.toString()
+        form.etVoiceTranscript.setText("odometer reading")
+        form.btnVoiceReparse.performClick()
+        fixture.await { form.etReading.text.toString().isEmpty() }
+        assertThat(form.tvSelectedDate.text.toString()).isNotEqualTo(spokenDate)
+        assertThat(rows()).isEmpty()
+    }
+
     @Test fun manualModeIsUnchanged() {
         val controller = Robolectric.buildActivity(AddOdometerActivity::class.java,
             Intent(fixture.context, AddOdometerActivity::class.java).putExtra("carId", fixture.car.id)).setup()

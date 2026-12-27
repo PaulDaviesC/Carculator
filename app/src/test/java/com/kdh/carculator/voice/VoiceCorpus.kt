@@ -72,7 +72,8 @@ object VoiceCorpus {
         CorpusCase("at 5000 as cost of fuel for Etios", expense, v("etios"), v(500000L), v(FUEL)),
         CorpusCase("5000 fuel for Etios", expense, v("etios"), v(500000L), v(FUEL)),
         // Reversed v1 rule: unstructured phrasing may now prefill; the car without a marker is a chip.
-        CorpusCase("Please just put 5000 fuel Etios", expense, chip("etios"), v(500000L), v(FUEL)),
+        // Distinctive trailing car names now resolve; common-word names still chip.
+        CorpusCase("Please just put 5000 fuel Etios", expense, v("etios"), v(500000L), v(FUEL)),
         // Amount forms.
         CorpusCase("add 5k petrol for Etios", expense, v("etios"), v(500000L), v(FUEL)),
         CorpusCase("add 5 thousand for diesel for Etios", expense, v("etios"), v(500000L), v(FUEL)),
@@ -86,10 +87,10 @@ object VoiceCorpus {
         CorpusCase("paid 300 parking in the city", expense, chip("city"), v(30000L), v("parking")),
         CorpusCase("300 for city parking", expense, chip("city"), v(30000L), v("parking")),
         CorpusCase("300 for city toll", expense, chip("city"), v(30000L), v("SYSTEM:TOLLS")),
-        CorpusCase("add 5000 for Etios fuel", expense, chip("etios"), v(500000L), v(FUEL)),
+        CorpusCase("add 5000 for Etios fuel", expense, v("etios"), v(500000L), v(FUEL)),
         CorpusCase("add 5000 for my Etios car", choose, v("etios"), chip(500000L),
             distance = chip(km("5000", spoken = false))),
-        CorpusCase("fuel for Etios 5000", expense, chip("etios"), Expect.Empty, v(FUEL)),
+        CorpusCase("fuel for Etios 5000", expense, v("etios"), v(500000L), v(FUEL)),
         CorpusCase("fuel for Etios 5000 rupees", expense, v("etios"), v(500000L), v(FUEL)),
         CorpusCase("add 5000 as fuel cost for Etio", expense, Expect.Empty, v(500000L), v(FUEL)),
         CorpusCase("add 5000 for Zen fuel", expense, Expect.Empty, v(500000L), v(FUEL)),
@@ -145,11 +146,11 @@ object VoiceCorpus {
         CorpusCase("add 5000 fuel for Etios and add 200 toll for City", unsupported(UnsupportedReason.MULTI_COMMAND)),
         CorpusCase("hello there", unsupported(UnsupportedReason.NOTHING_FOUND)),
         CorpusCase("", unsupported(UnsupportedReason.NOTHING_FOUND)),
-        // Temporal words keep the date at now.
+        // Spoken dates are applied; unreadable temporal words still warn.
         CorpusCase("add 5000 as fuel cost for Etios yesterday", expense, v("etios"), v(500000L), v(FUEL),
-            notices = setOf(Notice.DATE_SET_TO_NOW)),
+            notices = setOf(Notice.DATE_APPLIED)),
         CorpusCase("add ₹5000 fuel for Venue on 12 March", expense, v("venue"), v(500000L), v(FUEL),
-            notices = setOf(Notice.DATE_SET_TO_NOW)),
+            notices = setOf(Notice.DATE_APPLIED)),
         // Odometer readings.
         CorpusCase("update mileage at 45,000 kilometer for Etios", odometer, v("etios"), distance = v(km("45000"))),
         CorpusCase("odometer 45000 for Etios", odometer, v("etios"), distance = v(km("45000", spoken = false))),
@@ -157,7 +158,7 @@ object VoiceCorpus {
         CorpusCase("update odometer to 45,000 km for Etios", odometer, v("etios"), distance = v(km("45000"))),
         CorpusCase("odometer 1.2 lakh km for City", odometer, v("city"), distance = v(km("120000"))),
         CorpusCase("odometer reading 4,50,000 km for Etios", odometer, v("etios"), distance = v(km("450000"))),
-        CorpusCase("500 km trip in Etios", odometer, chip("etios"), distance = v(km("500"))),
+        CorpusCase("500 km trip in Etios", odometer, v("etios"), distance = v(km("500"))),
         // Fuel efficiency is not an odometer reading.
         CorpusCase("mileage is 18 km", unsupported(UnsupportedReason.FUEL_EFFICIENCY)),
         CorpusCase("mileage 18", unsupported(UnsupportedReason.FUEL_EFFICIENCY)),

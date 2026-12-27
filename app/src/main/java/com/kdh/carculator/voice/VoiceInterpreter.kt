@@ -16,7 +16,9 @@ object VoiceInterpreter {
         val analysis = Tagger.analyze(tokens, catalog)
         val route = route(analysis)
         val notices = buildSet {
-            if (analysis.temporal && route !is Route.Unsupported) add(Notice.DATE_SET_TO_NOW)
+            if (analysis.occurredAt is Slot.Resolved && route !is Route.Unsupported) add(Notice.DATE_APPLIED)
+            else if (analysis.temporal && route !is Route.Unsupported) add(Notice.DATE_SET_TO_NOW)
+            if (analysis.amountIncomplete && route !is Route.Unsupported) add(Notice.AMOUNT_INCOMPLETE)
             if (route == Route.Intent(IntentId.ADD_EXPENSE) && analysis.distances.isNotEmpty()) {
                 add(Notice.DISTANCE_NOT_SAVED)
             }
