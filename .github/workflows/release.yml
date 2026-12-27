@@ -1,0 +1,183 @@
+name: Release Android app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Optional version name (default: 1.0.<run number>)"
+        required: false
+        type: string
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$SDK/platforms/android-36" ] || [ ! -x "$SDK/build-tools/36.0.0/apksigner" ]; then
+            if [ -x "$SDKMANAGER" ]; then
+              "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0"
+            fi
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Summarize unit tests
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          files = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          totals = dict(tests=0, failures=0, errors=0, skipped=0)
+          for file in files:
+              root = ET.parse(file).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+          print("Unit test results:", ", ".join(f"{k}={v}" for k, v in totals.items()))
+          PY
+
+      - name: Compute version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          VERSION_CODE=$((1 + GITHUB_RUN_NUMBER))
+          if [ -n "${INPUT_VERSION_NAME:-}" ]; then
+            VERSION_NAME="$INPUT_VERSION_NAME"
+          else
+            VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version name must be a numeric version such as 1.0.1."
+            exit 1
+          fi
+          {
+            echo "VERSION_CODE=$VERSION_CODE"
+            echo "VERSION_NAME=$VERSION_NAME"
+          } >> "$GITHUB_ENV"
+          echo "Building Carculator $VERSION_NAME (versionCode $VERSION_CODE)"
+
+      - name: Decode signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/carculator-upload-keystore.jks"
+          chmod 600 "$RUNNER_TEMP/carculator-upload-keystore.jks"
+          test -s "$RUNNER_TEMP/carculator-upload-keystore.jks"
+
+      - name: Build signed release APK and AAB
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon assembleRelease bundleRelease \
+            "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/carculator-upload-keystore.jks" \
+            "-Pandroid.injected.signing.store.password=$ANDROID_KEYSTORE_PASSWORD" \
+            "-Pandroid.injected.signing.key.alias=$ANDROID_KEY_ALIAS" \
+            "-Pandroid.injected.signing.key.password=$ANDROID_KEY_PASSWORD" \
+            "-PversionCode=${VERSION_CODE}" \
+            "-PversionName=${VERSION_NAME}"
+
+      - name: Rename and verify release artifacts
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS="$SDK/build-tools/36.0.0"
+          if [ ! -x "$BUILD_TOOLS/apksigner" ]; then
+            BUILD_TOOLS="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          OUT="$RUNNER_TEMP/release-artifacts"
+          mkdir -p "$OUT"
+          APK="$OUT/Carculator-${VERSION_NAME}-release.apk"
+          AAB="$OUT/Carculator-${VERSION_NAME}-release.aab"
+          mv app/build/outputs/apk/release/app-release.apk "$APK"
+          mv app/build/outputs/bundle/release/app-release.aab "$AAB"
+
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/apk-certs.txt"
+          cat "$RUNNER_TEMP/apk-certs.txt"
+
+          jarsigner -verify "$AAB" > "$RUNNER_TEMP/aab-verify.txt" 2>&1 || { tail -n 30 "$RUNNER_TEMP/aab-verify.txt"; exit 1; }
+          grep -q "jar verified." "$RUNNER_TEMP/aab-verify.txt"
+          keytool -printcert -jarfile "$AAB" > "$RUNNER_TEMP/aab-certs.txt"
+
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          from pathlib import Path
+
+          expected = "c0f7cf3d37b4d23e467ad9b14210ad20e18345d87064d82b186b7115022eb54c"
+          temp = Path(os.environ["RUNNER_TEMP"])
+          apk = (temp / "apk-certs.txt").read_text()
+          aab = (temp / "aab-certs.txt").read_text()
+
+          def check(label, fingerprints):
+              normalized = [re.sub(r"[:\s]", "", x).lower() for x in fingerprints]
+              if not normalized or any(x != expected for x in normalized):
+                  sys.exit(f"::error::{label} signing certificate does not match the expected certificate.")
+              print(f"{label} signing certificate SHA-256 matches {expected}")
+
+          check("APK", re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", apk))
+          check("AAB", re.findall(r"SHA256:\s*([0-9a-fA-F:]+)", aab))
+          PY
+
+          BADGING="$("$BUILD_TOOLS/aapt" dump badging "$APK" | sed -n '1p')"
+          echo "$BADGING"
+          case "$BADGING" in
+            *"name='com.kdh.carculator' versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"*) ;;
+            *) echo "::error::APK package or version does not match the expected release."; exit 1 ;;
+          esac
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/release-artifacts"
+          gh release create "v${VERSION_NAME}" \
+            "$OUT/Carculator-${VERSION_NAME}-release.apk" \
+            "$OUT/Carculator-${VERSION_NAME}-release.aab" \
+            --title "Carculator v${VERSION_NAME}" \
+            --generate-notes \
+            --target "$GITHUB_SHA"
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/carculator-upload-keystore.jks"
