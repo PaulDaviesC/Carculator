@@ -214,4 +214,37 @@ class VoiceQuickWinsTest {
         assertThat(expense("paid 500 for fuel in may").amountMinor).isEqualTo(Slot.Resolved(50000L))
         assertThat(expense("may 500 fuel").amountMinor).isEqualTo(Slot.Resolved(50000L))
     }
+
+    @Test fun twentyFourHourTimesWorkBeforeLaterWords() {
+        val at1730 = LocalDate.of(2026, 12, 27).atTime(17, 30).atZone(zone).toInstant().toEpochMilli()
+        val timed = expense("paid 500 at 17:30 for fuel")
+        assertThat(timed.amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(timed.occurredAt).isEqualTo(Slot.Resolved(at1730))
+
+        val midnight = LocalDate.of(2026, 12, 26).atTime(0, 30).atZone(zone).toInstant().toEpochMilli()
+        val overnight = expense("paid 500 at 00:30 yesterday")
+        assertThat(overnight.amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(overnight.occurredAt).isEqualTo(Slot.Resolved(midnight))
+
+        val dotted = expense("paid 500 at 17.30 for fuel")
+        assertThat(dotted.amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(dotted.occurredAt).isEqualTo(Slot.Resolved(at1730))
+    }
+
+    @Test fun invalidMeridiemClockDoesNotBecomeMoneyOrConflict() {
+        listOf("paid 500 at 13.30 pm", "paid 500 at 13:30 pm").forEach { text ->
+            val command = expense(text)
+            assertWithMessage(text).that(command.amountMinor).isEqualTo(Slot.Resolved(50000L))
+            assertWithMessage(text).that(command.occurredAt).isEqualTo(Slot.Unresolved)
+            assertWithMessage(text).that(interpret(text).analysis.money)
+                .isNotInstanceOf(Slot.Conflict::class.java)
+        }
+    }
+
+    @Test fun threeMoneyAmountsAfterSorryStayAConflict() {
+        val command = expense("paid 500 sorry 600 and 700")
+        assertThat(command.amountMinor).isInstanceOf(Slot.Conflict::class.java)
+        assertThat((command.amountMinor as Slot.Conflict).values).containsExactly(50000L, 60000L, 70000L)
+        assertThat(interpret("paid 500 sorry 600 and 700").analysis.correctedFrom).isNull()
+    }
 }

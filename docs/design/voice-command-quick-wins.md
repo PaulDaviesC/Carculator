@@ -59,7 +59,7 @@ Dates and times are claimed **before** amounts. Supported forms:
 - weekdays, including `last Monday`
 - `25 December`, `December 25`, optional four-digit year near the current year
 - `25/12/2026`, `25-12-2026`, `2026-12-25` (two-digit years only in these slash/dash forms)
-- `5 pm`, `5:30 pm`, `17:30`, and `5.30 pm`
+- `5 pm`, `5:30 pm`, `17:30`, and `5.30 pm`. A 24-hour time stays a time even when a later word follows (`at 17:30 for fuel`). An invalid 12-hour time with meridiem (`13:30 pm`) is consumed as an unresolved time, not as money.
 
 A successfully parsed date or time is written onto the expense `occurredAt` or odometer `readingAt` field. Date and time combine even when the date is not today (`yesterday at 5 pm`). Decimal amounts such as `12.50` and `50.00` stay amounts. A following number after a month is a year only when it is a nearby four-digit year and is not immediately followed by a currency marker, so `on 10 May 50` keeps ₹50. The review says the spoken date was applied. If a temporal word is heard but cannot be parsed, the old “date set to now” warning remains. The odometer review shows the applied date and a date picker.
 
@@ -100,7 +100,7 @@ Voice drafts use the currency from Settings. The review label, amount chips, sav
 ## Review and capture UX
 
 - Conflicting amounts, cars, and categories appear as tappable chips.
-- `paid 500 for fuel sorry 600` prefills 600 and offers 500 as a chip.
+- `paid 500 for fuel sorry 600` prefills 600 and offers 500 as a chip. A third amount, as in `paid 500 sorry 600 and 700`, stays a conflict.
 - Review screens have an editable transcript, **Re-parse**, and **Speak again**. Re-parse and Speak again reset draft-derived date, truncation, queued odometer, and stale reading state. Copy transcript uses the current transcript. Speak again forwards the capture truncation flag.
 - Tapping one conflict chip rebuilds the chip row so sibling choices for that slot disappear.
 - Unsupported-command dialogs show what was heard and offer **Try again**.

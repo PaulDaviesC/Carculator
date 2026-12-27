@@ -276,7 +276,7 @@ object Tagger {
 
     /** "paid 500 for fuel sorry 600" → prefer 600, keep 500 as a chip. */
     private fun selfCorrection(norms: List<String>, moneySpans: List<NumberSpan>): Pair<Long, Long>? {
-        if (moneySpans.size < 2) return null
+        if (moneySpans.size != 2) return null
         val cue = norms.indices.firstOrNull { norms[it] in Lexicon.correctionWords } ?: return null
         val before = moneySpans.lastOrNull { it.last < cue } ?: return null
         val after = moneySpans.firstOrNull { it.first > cue } ?: return null

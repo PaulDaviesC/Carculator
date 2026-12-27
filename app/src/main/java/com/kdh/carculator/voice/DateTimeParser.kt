@@ -176,19 +176,24 @@ object DateTimeParser {
         clockColon.matchEntire(head)?.let { m ->
             val hour = m.groupValues[1].toInt()
             val minute = m.groupValues[2].toInt()
-            val meridiem = tokens.getOrNull(from + 1)
-            val time = clockTime(hour, minute, meridiem) ?: return Span(from, from, null, head, hasTime = true)
-            val last = if (meridiem in meridiems) from + 1 else from
+            val meridiem = tokens.getOrNull(from + 1)?.takeIf { it in meridiems }
+            val last = if (meridiem != null) from + 1 else from
+            val time = clockTime(hour, minute, meridiem)
+                ?: return Span(from, last, null, if (meridiem != null) "$head $meridiem" else head, hasTime = true)
             return timeOnly(from, last, now, time, head)
         }
         clockDot.matchEntire(head)?.let { m ->
-            val meridiem = tokens.getOrNull(from + 1)
+            val meridiem = tokens.getOrNull(from + 1)?.takeIf { it in meridiems }
             val hour = m.groupValues[1].toInt()
             val minute = m.groupValues[2].toInt()
             // A dotted token is a clock only with am/pm, or after "at" with a valid hour and minute.
-            if (meridiem !in meridiems && !precededByAt) return null
-            val time = clockTime(hour, minute, meridiem) ?: return null
-            val last = if (meridiem in meridiems) from + 1 else from
+            if (meridiem == null && !precededByAt) return null
+            val last = if (meridiem != null) from + 1 else from
+            val time = clockTime(hour, minute, meridiem)
+            if (time == null) {
+                // Invalid 12-hour dotted times such as 13.30 pm stay temporal so they never become money.
+                return if (meridiem != null) Span(from, last, null, "$head $meridiem", hasTime = true) else null
+            }
             return timeOnly(from, last, now, time, head)
         }
         val hour = numberValue(head) ?: return null
