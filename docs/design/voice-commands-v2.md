@@ -439,4 +439,15 @@ Phases 1a and 2 shipped together, so the Phase 1a mapping in section 5.4 (odomet
   - the chooser survives rotation;
   - the unsupported dialog appears.
 
+## 14. Quick wins (27 December 2026)
+
+The interpreter, review screens, and listening screen were revised so natural speech no longer prefills a truncated amount, a date, or the wrong car. The full rules, examples, and trade-offs are in [`voice-command-quick-wins.md`](voice-command-quick-wins.md). Summary of the rule changes:
+
+- Number grammar accepts `and` after a scale, mixed `2 thousand 500`, decimal scales, `a thousand`, `half a lakh`, spaced `5 k`, `lac`, rupees+paise, digit-by-digit odometer readings, and `.5`. An unfinished numeric, arithmetic, or unit-price phrase leaves the amount blank.
+- Dates and times are claimed before amounts and applied to the draft.
+- Distinctive car names resolve in natural positions; one active car is selected when none is named; fuzzy names are chips; archived last-four digits do not swallow amounts. Common-word names such as City keep the marker safeguard.
+- Negation and edit/query verbs are detected anywhere in the sentence.
+- Voice drafts use the currency from Settings.
+- Review screens can re-parse an edited transcript or speak again; unsupported dialogs show the transcript and **Try again**.
+
 **Added after the plan: the listening screen.** The requester asked for a **Done** button instead of the system dialog's stop-at-pause. `VoiceCaptureActivity` runs `SpeechRecognizer` and keeps each pause-separated utterance as a segment. It restarts listening until **Done**, and returns `EXTRA_RESULTS` in the system dialog's shape (`VoiceCaptureActivity.combine`). `MainActivity` opens it when a recognition service is visible. It falls back to the system dialog when there is no service, or when the screen returns `RESULT_USE_PROVIDER` because microphone access was denied. The rules are in the PRD section "Listening screen".

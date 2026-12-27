@@ -30,6 +30,7 @@ import com.kdh.carculator.voice.VoiceCatalog
 import com.kdh.carculator.voice.VoiceCommand
 import com.kdh.carculator.voice.VoiceDistance
 import com.kdh.carculator.voice.VoiceInterpreter
+import com.kdh.carculator.voice.VoiceNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -45,10 +46,12 @@ internal class VoiceOdometerEditor(
     private val binding: ActivityAddOdometerBinding,
     private val repo: OdometerRepository,
     private val draftId: String,
-    private val hypotheses: List<String>,
-    state: Bundle?
+    hypotheses: List<String>,
+    state: Bundle?,
+    private val truncated: Boolean = false
 ) {
-    private val transcript = hypotheses[0]
+    private var hypotheses: List<String> = state?.getStringArrayList("hypotheses") ?: hypotheses
+    private val transcript get() = hypotheses[0]
     private val units = listOf(DistanceUnit.KM, DistanceUnit.MILE)
     private var interpretation: Interpretation? = null
     private var cars = emptyList<Car>()
@@ -69,14 +72,18 @@ internal class VoiceOdometerEditor(
     private var bindingChoices = false
     private var saving = false
     private var completed = false
+    private var lastCatalog: VoiceCatalog? = null
+    private var truncatedWarning = state?.getBoolean("truncated") ?: truncated
 
     init {
         binding.voiceFields.visibility = View.VISIBLE
         binding.voiceReadingFields.visibility = View.VISIBLE
         activity.supportActionBar?.title = activity.getString(R.string.odometer_voice_title)
+        binding.etVoiceTranscript.setText(state?.getString("transcriptEdit") ?: transcript)
         binding.tvVoiceTranscript.text = activity.getString(R.string.voice_transcript, transcript)
         binding.tilReading.hint = activity.getString(R.string.odometer_reading_hint)
-        listOf(binding.etReading, binding.spVoiceCar, binding.spVoiceUnit, binding.cbConfirmImplausible)
+        listOf(binding.etReading, binding.spVoiceCar, binding.spVoiceUnit, binding.cbConfirmImplausible,
+            binding.etVoiceTranscript)
             .forEach { it.isSaveEnabled = false }
         binding.etReading.setText(state?.getString("reading").orEmpty())
         binding.cbConfirmImplausible.isChecked = state?.getBoolean("confirmed") ?: false
@@ -100,9 +107,33 @@ internal class VoiceOdometerEditor(
         binding.btnCancel.setOnClickListener { activity.finish() }
         binding.btnSave.setOnClickListener { save() }
         binding.btnVoiceRetry.setOnClickListener { loadDraft() }
+        binding.btnVoiceReparse.setOnClickListener { reparseFromEditor() }
+        binding.btnVoiceSpeakAgain.setOnClickListener { activity.speakAgainFromReview() }
         VoiceReviewUi.bindDebug(activity, binding.voiceDebug, transcript) { interpretation?.trace() }
         updateSave()
         loadDraft()
+    }
+
+    fun onSpokenAgain(results: List<String>) {
+        val bounded = VoiceReviewUi.hypotheses(results, results.firstOrNull()) ?: return
+        applyTranscript(bounded)
+    }
+
+    private fun reparseFromEditor() {
+        val text = binding.etVoiceTranscript.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() || text.length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) {
+            binding.tvVoiceStatus.setText(R.string.voice_no_result)
+            return
+        }
+        applyTranscript(listOf(text))
+    }
+
+    private fun applyTranscript(next: List<String>) {
+        hypotheses = next
+        binding.etVoiceTranscript.setText(next[0])
+        initialized = false
+        usedChips.clear()
+        lastCatalog?.let { bindCatalog(it) }
     }
 
     private fun loadDraft() {
@@ -113,39 +144,14 @@ internal class VoiceOdometerEditor(
                     navigate(it)
                     return@launch
                 }
-                appUnit = SettingsRepository(activity).get()?.distanceUnit ?: DistanceUnit.KM
+                val settings = SettingsRepository(activity).get()
+                appUnit = settings?.distanceUnit ?: DistanceUnit.KM
+                val currency = settings?.currencyCode ?: "INR"
                 combine(CarRepository(activity).observeCars(),
                     ExpenseCategoryRepository(activity).observeActive()) { allCars, categories ->
-                    VoiceCatalog.of(allCars, categories, appUnit)
+                    VoiceCatalog.of(allCars, categories, appUnit, currency)
                 }.collect { catalog ->
-                    cars = catalog.cars
-                    val result = VoiceInterpreter.interpret(hypotheses, catalog)
-                    interpretation = result
-                    val command = result.commandFor(IntentId.ADD_ODOMETER_READING) as VoiceCommand.AddOdometerReading?
-                    spoken = (command?.distance as? Slot.Resolved)?.value
-                    if (!initialized) {
-                        // One-time prefill with resolved values only; suggestions stay chips.
-                        carId = (command?.car as? Slot.Resolved)?.value
-                        spoken?.let {
-                            unit = it.unit
-                            binding.etReading.setText(it.value.toPlainString())
-                        }
-                        initialized = true
-                    }
-                    if (cars.none { it.id == carId }) carId = null
-                    if (unit == null) unit = appUnit
-                    bindingChoices = true
-                    binding.spVoiceCar.adapter = adapter(listOf(activity.getString(R.string.voice_choose_car)) +
-                        cars.map { VoiceReviewUi.carLabel(activity, it) })
-                    binding.spVoiceCar.setSelection(cars.indexOfFirst { it.id == carId } + 1)
-                    binding.spVoiceUnit.setSelection(units.indexOf(unit))
-                    bindingChoices = false
-                    loaded = true
-                    showChips(command)
-                    showStatus()
-                    VoiceReviewUi.refreshDebug(binding.voiceDebug, result.trace())
-                    if (highestFor != carId) loadHighest() else showReading()
-                    updateSave()
+                    bindCatalog(catalog)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -156,6 +162,38 @@ internal class VoiceOdometerEditor(
                 binding.btnVoiceRetry.visibility = View.VISIBLE
             }
         }
+    }
+
+    private fun bindCatalog(catalog: VoiceCatalog) {
+        lastCatalog = catalog
+        cars = catalog.cars
+        val result = VoiceInterpreter.interpret(hypotheses, catalog)
+        interpretation = result
+        val command = result.commandFor(IntentId.ADD_ODOMETER_READING) as VoiceCommand.AddOdometerReading?
+        spoken = (command?.distance as? Slot.Resolved)?.value
+        if (!initialized) {
+            carId = (command?.car as? Slot.Resolved)?.value
+            spoken?.let {
+                unit = it.unit
+                binding.etReading.setText(it.value.toPlainString())
+            }
+            (command?.occurredAt as? Slot.Resolved)?.value?.let { readingAt = it }
+            initialized = true
+        }
+        if (cars.none { it.id == carId }) carId = null
+        if (unit == null) unit = appUnit
+        bindingChoices = true
+        binding.spVoiceCar.adapter = adapter(listOf(activity.getString(R.string.voice_choose_car)) +
+            cars.map { VoiceReviewUi.carLabel(activity, it) })
+        binding.spVoiceCar.setSelection(cars.indexOfFirst { it.id == carId } + 1)
+        binding.spVoiceUnit.setSelection(units.indexOf(unit))
+        bindingChoices = false
+        loaded = true
+        showChips(command)
+        showStatus()
+        VoiceReviewUi.refreshDebug(binding.voiceDebug, result.trace())
+        if (highestFor != carId) loadHighest() else showReading()
+        updateSave()
     }
 
     /** The plausibility reference for the chosen car; the Save transaction checks it again. */
@@ -187,22 +225,36 @@ internal class VoiceOdometerEditor(
     private fun showChips(command: VoiceCommand.AddOdometerReading?) {
         binding.cgVoiceSuggestions.removeAllViews()
         binding.cgVoiceSuggestions.visibility = View.GONE
-        val car = (command?.car as? Slot.Suggested)?.value?.let { id -> cars.firstOrNull { it.id == id } }
-        if (car != null && carId == null && "car" !in usedChips) {
-            VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
-                activity.getString(R.string.voice_chip_car, VoiceReviewUi.carLabel(activity, car))) {
-                usedChips += "car"
-                binding.spVoiceCar.setSelection(cars.indexOf(car) + 1)
+        val carSlot = command?.car
+        val carIds = when (carSlot) {
+            is Slot.Suggested -> listOf(carSlot.value)
+            is Slot.Conflict -> carSlot.values
+            else -> emptyList()
+        }
+        if (carId == null && "car" !in usedChips) {
+            carIds.forEach { id ->
+                val car = cars.firstOrNull { it.id == id } ?: return@forEach
+                VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
+                    activity.getString(R.string.voice_chip_car, VoiceReviewUi.carLabel(activity, car))) {
+                    usedChips += "car"
+                    binding.spVoiceCar.setSelection(cars.indexOf(car) + 1)
+                }
             }
         }
-        val distance = (command?.distance as? Slot.Suggested)?.value
-        if (distance != null && binding.etReading.text.isNullOrEmpty() && "distance" !in usedChips) {
-            VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
-                activity.getString(R.string.voice_chip_distance, VoiceReviewUi.spokenDistance(distance))) {
-                usedChips += "distance"
-                unit = distance.unit
-                binding.spVoiceUnit.setSelection(units.indexOf(distance.unit))
-                binding.etReading.setText(distance.value.toPlainString())
+        val distances = when (val slot = command?.distance) {
+            is Slot.Suggested -> listOf(slot.value)
+            is Slot.Conflict -> slot.values
+            else -> emptyList()
+        }
+        if (binding.etReading.text.isNullOrEmpty() && "distance" !in usedChips) {
+            distances.forEach { distance ->
+                VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
+                    activity.getString(R.string.voice_chip_distance, VoiceReviewUi.spokenDistance(distance))) {
+                    usedChips += "distance"
+                    unit = distance.unit
+                    binding.spVoiceUnit.setSelection(units.indexOf(distance.unit))
+                    binding.etReading.setText(distance.value.toPlainString())
+                }
             }
         }
     }
@@ -216,7 +268,9 @@ internal class VoiceOdometerEditor(
                 VoiceReviewUi.unsupportedMessage(activity, (result.route as Route.Unsupported).reason))
             else -> activity.getString(R.string.odometer_voice_review)
         })
+        if (Notice.DATE_APPLIED in result?.notices.orEmpty()) parts += activity.getString(R.string.voice_date_applied)
         if (Notice.DATE_SET_TO_NOW in result?.notices.orEmpty()) parts += activity.getString(R.string.voice_date_set_to_now)
+        if (truncatedWarning) parts += activity.getString(R.string.voice_truncated)
         binding.tvVoiceStatus.text = parts.joinToString("\n\n")
     }
 
@@ -276,7 +330,8 @@ internal class VoiceOdometerEditor(
 
     private fun updateSave() {
         val editable = loaded && !saving && !completed
-        listOf(binding.etReading, binding.spVoiceCar, binding.spVoiceUnit, binding.cbConfirmImplausible)
+        listOf(binding.etReading, binding.spVoiceCar, binding.spVoiceUnit, binding.cbConfirmImplausible,
+            binding.etVoiceTranscript, binding.btnVoiceReparse, binding.btnVoiceSpeakAgain)
             .forEach { it.isEnabled = editable }
         val meters = meters()
         binding.btnSave.isEnabled = editable && meters != null && carId != null && highestFor == carId &&
@@ -290,8 +345,6 @@ internal class VoiceOdometerEditor(
 
     private fun selection(select: (Int) -> Unit) = object : AdapterView.OnItemSelectedListener {
         override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-            // The unit spinner reports its default (km) on its first layout, before the draft is
-            // bound. That isn't the user's choice: it would replace a spoken or restored unit.
             if (loaded && !bindingChoices) {
                 select(position)
                 updateSave()
@@ -308,6 +361,9 @@ internal class VoiceOdometerEditor(
         putString("reading", binding.etReading.text.toString())
         putBoolean("confirmed", binding.cbConfirmImplausible.isChecked)
         putStringArrayList("usedChips", ArrayList(usedChips))
+        putStringArrayList("hypotheses", ArrayList(hypotheses))
+        putString("transcriptEdit", binding.etVoiceTranscript.text?.toString())
+        putBoolean("truncated", truncatedWarning)
     }
 
     private fun save() {
@@ -315,7 +371,6 @@ internal class VoiceOdometerEditor(
         val meters = meters() ?: return
         val selectedCar = carId ?: return
         val log = OdometerLog(draftId, selectedCar, meters, readingAt, "VOICE", null, readingAt)
-        // The tick confirms only the reasons on screen; the Save transaction blocks any other.
         val confirmed = (verdict as? OdometerPlausibility.Verdict.NeedsConfirmation)?.reasons
             ?.takeIf { binding.cbConfirmImplausible.isChecked }.orEmpty()
         saving = true
@@ -335,7 +390,6 @@ internal class VoiceOdometerEditor(
                 }
                 showStatus()
                 if ((e as? VoiceOdometerSaveException)?.reason == VoiceOdometerSaveException.Reason.NEEDS_CONFIRMATION) {
-                    // The user must see the new reasons and confirm again.
                     resetConfirmation()
                     loadHighest()
                 }

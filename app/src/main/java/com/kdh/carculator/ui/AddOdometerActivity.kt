@@ -1,9 +1,12 @@
 package com.kdh.carculator.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.color.DynamicColors
 import com.kdh.carculator.databinding.ActivityAddOdometerBinding
@@ -19,6 +22,16 @@ class AddOdometerActivity : BaseDrawerActivity() {
     private lateinit var binding: ActivityAddOdometerBinding
     private lateinit var repo: OdometerRepository
     private lateinit var settingsRepo: SettingsRepository
+    private val speakAgain = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+            voiceEditor?.onSpokenAgain(heard)
+        }
+    }
+
+    fun speakAgainFromReview() {
+        speakAgain.launch(Intent(this, VoiceCaptureActivity::class.java))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
@@ -37,7 +50,8 @@ class AddOdometerActivity : BaseDrawerActivity() {
                 return
             }
             voiceEditor = VoiceOdometerEditor(this, binding, repo, id!!, hypotheses,
-                savedInstanceState?.getBundle("voiceEditor"))
+                savedInstanceState?.getBundle("voiceEditor"),
+                intent.getBooleanExtra(EXTRA_VOICE_TRUNCATED, false))
             return
         }
 
@@ -93,12 +107,14 @@ class AddOdometerActivity : BaseDrawerActivity() {
         private const val EXTRA_VOICE_MODE = "voiceCreate"
         private const val EXTRA_VOICE_ID = "voiceDraftId"
         private const val EXTRA_VOICE_HYPOTHESES = "voiceHypotheses"
+        const val EXTRA_VOICE_TRUNCATED = "voiceTruncated"
 
         /** Voice mode: the draft id becomes the saved reading's id, so Save is idempotent. */
-        fun voiceIntent(context: Context, draftId: String, hypotheses: List<String>): Intent =
+        fun voiceIntent(context: Context, draftId: String, hypotheses: List<String>, truncated: Boolean = false): Intent =
             Intent(context, AddOdometerActivity::class.java)
                 .putExtra(EXTRA_VOICE_MODE, true)
                 .putExtra(EXTRA_VOICE_ID, draftId)
+                .apply { if (truncated) putExtra(EXTRA_VOICE_TRUNCATED, true) }
                 .putStringArrayListExtra(EXTRA_VOICE_HYPOTHESES, ArrayList(hypotheses))
     }
 }

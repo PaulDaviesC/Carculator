@@ -47,6 +47,7 @@ class MainActivity : BaseDrawerActivity() {
     private var pendingVoiceId: String? = null
     private var voiceDraftId: String? = null
     private var voiceHypotheses: ArrayList<String>? = null
+    private var voiceTruncated = false
     /** [ROUTE_CHOOSE] or "unsupported:<reason>" while its dialog is open; null while routing. */
     private var voiceRoute: String? = null
     private var voiceDialog: AlertDialog? = null
@@ -81,6 +82,8 @@ class MainActivity : BaseDrawerActivity() {
                 // Consumed once: from here the draft lives only in this activity's saved state.
                 voiceDraftId = draftId
                 voiceHypotheses = hypotheses
+                voiceTruncated = voiceTruncated ||
+                    result.data?.getBooleanExtra(VoiceCaptureActivity.EXTRA_TRUNCATED, false) == true
                 voiceRoute = null
                 invalidateOptionsMenu()
                 routeVoice()
@@ -111,6 +114,7 @@ class MainActivity : BaseDrawerActivity() {
         pendingVoiceId = savedInstanceState?.getString("pendingVoiceId")
         voiceDraftId = savedInstanceState?.getString("voiceDraftId")
         voiceHypotheses = savedInstanceState?.getStringArrayList("voiceHypotheses")
+        voiceTruncated = savedInstanceState?.getBoolean("voiceTruncated") ?: false
         voiceRoute = savedInstanceState?.getString("voiceRoute")
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -238,8 +242,10 @@ class MainActivity : BaseDrawerActivity() {
     /** The first result must be usable; alternates are kept only if bounded. At most 5 in all. */
     private fun boundedHypotheses(results: List<String?>?): ArrayList<String>? {
         val first = results?.firstOrNull()
-        if (first.isNullOrBlank() || first.length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) return null
-        return ArrayList(listOf(first) + results.drop(1).filterNotNull()
+        if (first.isNullOrBlank()) return null
+        val clippedFirst = first.take(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH)
+        if (first.length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) voiceTruncated = true
+        return ArrayList(listOf(clippedFirst) + results.drop(1).filterNotNull()
             .filter { it.isNotBlank() && it.length <= VoiceNormalizer.MAX_TRANSCRIPT_LENGTH }
             .take(VoiceInterpreter.MAX_HYPOTHESES - 1))
     }
@@ -284,9 +290,15 @@ class MainActivity : BaseDrawerActivity() {
         } else {
             val reason = runCatching { UnsupportedReason.valueOf(route.removePrefix(ROUTE_UNSUPPORTED)) }
                 .getOrDefault(UnsupportedReason.NOTHING_FOUND)
+            val heard = voiceHypotheses?.firstOrNull().orEmpty()
             builder.setTitle(R.string.voice_unsupported_title)
-                .setMessage(VoiceReviewUi.unsupportedMessage(this, reason) + "\n\n" + getString(R.string.voice_try_examples))
+                .setMessage(getString(R.string.voice_heard, heard) + "\n\n" +
+                    VoiceReviewUi.unsupportedMessage(this, reason) + "\n\n" + getString(R.string.voice_try_examples))
                 .setPositiveButton(R.string.voice_enter_manually) { _, _ -> openVoiceDestination(IntentId.ADD_EXPENSE) }
+                .setNeutralButton(R.string.voice_try_again) { _, _ ->
+                    clearVoice()
+                    launchRecognition()
+                }
         }
         voiceDialog = builder
             .setNegativeButton(R.string.cancel) { _, _ -> clearVoice() }
@@ -298,8 +310,8 @@ class MainActivity : BaseDrawerActivity() {
         val draftId = voiceDraftId ?: return
         val hypotheses = voiceHypotheses ?: return
         val destination = when (id) {
-            IntentId.ADD_EXPENSE -> AddExpenseActivity.voiceIntent(this, draftId, hypotheses)
-            IntentId.ADD_ODOMETER_READING -> AddOdometerActivity.voiceIntent(this, draftId, hypotheses)
+            IntentId.ADD_EXPENSE -> AddExpenseActivity.voiceIntent(this, draftId, hypotheses, voiceTruncated)
+            IntentId.ADD_ODOMETER_READING -> AddOdometerActivity.voiceIntent(this, draftId, hypotheses, voiceTruncated)
         }
         clearVoice()
         startActivity(destination)
@@ -309,6 +321,7 @@ class MainActivity : BaseDrawerActivity() {
         routingJob?.cancel()
         voiceDraftId = null
         voiceHypotheses = null
+        voiceTruncated = false
         voiceRoute = null
         voiceDialog = null
         invalidateOptionsMenu()
@@ -324,6 +337,7 @@ class MainActivity : BaseDrawerActivity() {
         outState.putString("pendingVoiceId", pendingVoiceId)
         outState.putString("voiceDraftId", voiceDraftId)
         outState.putStringArrayList("voiceHypotheses", voiceHypotheses)
+        outState.putBoolean("voiceTruncated", voiceTruncated)
         outState.putString("voiceRoute", voiceRoute)
         super.onSaveInstanceState(outState)
     }

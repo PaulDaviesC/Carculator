@@ -196,8 +196,11 @@ class MainActivityTest {
         skipExplanation()
         speak("delete the fuel expense")
         val explanation = awaitDialog()
-        assertThat(explanation.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString())
-            .contains("Try:")
+        val unsupportedMessage = explanation.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString()
+        assertThat(unsupportedMessage).contains("Try:")
+        assertThat(unsupportedMessage).contains("delete the fuel expense")
+        assertThat(explanation.getButton(DialogInterface.BUTTON_NEUTRAL).text.toString())
+            .isEqualTo(activity.getString(R.string.voice_try_again))
         explanation.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         val form = awaitStarted()
         assertThat(form.component!!.className).isEqualTo(AddExpenseActivity::class.java.name)
@@ -213,14 +216,21 @@ class MainActivityTest {
         skipExplanation()
         val results = listOf(null, Intent(), Intent().putIntegerArrayListExtra(RecognizerIntent.EXTRA_RESULTS,
             arrayListOf(1)), Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,
-            arrayListOf("", "valid second result")), Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,
-            arrayListOf("x".repeat(VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH + 1))))
+            arrayListOf("", "valid second result")))
         for (result in results) {
             tapMicrophone()
             val request = takeRequest()
             activity.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_OK, result)
             assertThat(shadowOf(activity).nextStartedActivity).isNull()
         }
+        tapMicrophone()
+        val overlong = takeRequest()
+        activity.activityResultRegistry.dispatchResult(overlong.requestCode, Activity.RESULT_OK,
+            Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,
+                arrayListOf("add 5000 as fuel cost for Etios " + "x".repeat(VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH))))
+        val clipped = awaitStarted()
+        assertThat(clipped.getStringExtra("voiceText")!!.length).isEqualTo(VoiceExpenseParser.MAX_TRANSCRIPT_LENGTH)
+        assertThat(clipped.getBooleanExtra("voiceTruncated", false)).isTrue()
         tapMicrophone()
         val request = shadowOf(activity).nextStartedActivityForResult
         activity.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_CANCELED, null)

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -49,6 +50,9 @@ class VoiceCaptureActivity : AppCompatActivity() {
     private var transientRetries = 0
     private var requestingMicrophone = false
     private var closed = false
+    private var readyForSpeech = false
+    private var truncated = false
+    private var nearLimit = false
     private val handler = Handler(Looper.getMainLooper())
     private val restart = Runnable { listen() }
     private val timeLimit = Runnable { done() }
@@ -66,7 +70,12 @@ class VoiceCaptureActivity : AppCompatActivity() {
     }
 
     private val listener = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (closed || state != State.LISTENING) return
+            readyForSpeech = true
+            binding.root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            render()
+        }
         override fun onBeginningOfSpeech() = Unit
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = Unit
@@ -91,7 +100,10 @@ class VoiceCaptureActivity : AppCompatActivity() {
             val final = addSegment(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))
             val segment = if (final == Segment.EMPTY) commitPartial() else final.also { partial = null }
             when {
-                segment == Segment.TOO_LONG || state == State.FINISHING -> deliver()
+                segment == Segment.TOO_LONG -> {
+                    pause(R.string.voice_truncated)
+                }
+                state == State.FINISHING -> deliver()
                 state == State.LISTENING -> continueAfter(heard = segment == Segment.ADDED)
                 else -> render()
             }
@@ -188,6 +200,7 @@ class VoiceCaptureActivity : AppCompatActivity() {
             return
         }
         partial = null
+        readyForSpeech = false
         try {
             r.startListening(recognitionIntent())
             recognizerActive = true
@@ -209,7 +222,11 @@ class VoiceCaptureActivity : AppCompatActivity() {
 
     private fun onRecognizerError(error: Int) {
         val unfinished = commitPartial()
-        if (unfinished == Segment.TOO_LONG || state == State.FINISHING) {
+        if (unfinished == Segment.TOO_LONG) {
+            pause(R.string.voice_truncated)
+            return
+        }
+        if (state == State.FINISHING) {
             deliver()
             return
         }
@@ -249,8 +266,18 @@ class VoiceCaptureActivity : AppCompatActivity() {
         val clean = hypotheses.orEmpty().mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.distinct()
             .take(VoiceInterpreter.MAX_HYPOTHESES)
         if (clean.isEmpty()) return Segment.EMPTY
-        if ((transcript() + " " + clean[0]).trim().length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) return Segment.TOO_LONG
+        val joined = (transcript() + " " + clean[0]).trim()
+        if (joined.length > VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) {
+            truncated = true
+            val room = VoiceNormalizer.MAX_TRANSCRIPT_LENGTH - transcript().length - if (segments.isEmpty()) 0 else 1
+            if (room > 0) {
+                val clipped = clean[0].take(room).trim()
+                if (clipped.isNotEmpty()) segments.add(arrayListOf(clipped))
+            }
+            return Segment.TOO_LONG
+        }
         segments.add(ArrayList(clean))
+        nearLimit = transcript().length >= NEAR_LIMIT
         return Segment.ADDED
     }
 
@@ -296,6 +323,7 @@ class VoiceCaptureActivity : AppCompatActivity() {
         val data = Intent()
         val hypotheses = combine(segments)
         if (hypotheses.isNotEmpty()) data.putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, hypotheses)
+        if (truncated) data.putExtra(EXTRA_TRUNCATED, true)
         setResult(RESULT_OK, data)
         finish()
     }
@@ -315,15 +343,18 @@ class VoiceCaptureActivity : AppCompatActivity() {
         val listening = state == State.LISTENING
         binding.tvCaptureTitle.setText(when (state) {
             State.WAITING_FOR_PERMISSION -> R.string.voice_capture_permission_title
-            State.LISTENING -> R.string.voice_capture_listening
+            State.LISTENING -> if (readyForSpeech) R.string.voice_capture_listening else R.string.voice_capture_getting_ready
             State.FINISHING -> R.string.voice_capture_finishing
             State.PAUSED -> R.string.voice_capture_paused_title
         })
-        binding.tvCaptureStatus.setText(when (state) {
-            State.WAITING_FOR_PERMISSION -> R.string.voice_capture_permission_hint
-            State.LISTENING -> R.string.voice_capture_hint
-            State.FINISHING -> R.string.voice_capture_finishing_hint
-            State.PAUSED -> pausedReason
+        binding.tvCaptureStatus.setText(when {
+            state == State.WAITING_FOR_PERMISSION -> R.string.voice_capture_permission_hint
+            state == State.LISTENING && !readyForSpeech -> R.string.voice_capture_getting_ready_hint
+            state == State.LISTENING && truncated -> R.string.voice_truncated
+            state == State.LISTENING && nearLimit -> R.string.voice_near_limit
+            state == State.LISTENING -> R.string.voice_capture_hint
+            state == State.FINISHING -> R.string.voice_capture_finishing_hint
+            else -> pausedReason
         })
         val text = SpannableStringBuilder(transcript())
         partial?.let {
@@ -355,6 +386,8 @@ class VoiceCaptureActivity : AppCompatActivity() {
         const val RETRY_DELAY_MS = 400L
         const val MAX_SILENT_ROUNDS = 4
         const val MAX_TRANSIENT_RETRIES = 3
+        const val EXTRA_TRUNCATED = "voiceTruncated"
+        const val NEAR_LIMIT = 900
         private const val PAUSE_HINT_MS = 4_000L
         private const val KEY_SEGMENTS = "segments"
         private const val KEY_SEGMENT = "segment_"
@@ -371,7 +404,10 @@ class VoiceCaptureActivity : AppCompatActivity() {
                 if (i > 0 && segments.none { it.size > i }) break
                 out += segments.joinToString(" ") { it.getOrElse(i) { _ -> it[0] } }
             }
-            return ArrayList(out.filter { it.length <= VoiceNormalizer.MAX_TRANSCRIPT_LENGTH })
+            return ArrayList(out.map { text ->
+                if (text.length <= VoiceNormalizer.MAX_TRANSCRIPT_LENGTH) text
+                else text.take(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH)
+            }.filter { it.isNotBlank() })
         }
     }
 }

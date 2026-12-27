@@ -72,6 +72,7 @@ class VoiceCaptureActivityTest {
         assertThat(request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)).isEqualTo("en-IN")
         assertThat(request.getBooleanExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)).isTrue()
         assertThat(request.getIntExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 0)).isEqualTo(5)
+        recognizer().triggerOnReadyForSpeech(Bundle())
         assertThat(text(R.id.tvCaptureTitle)).isEqualTo(activity.getString(R.string.voice_capture_listening))
 
         recognizer().triggerOnPartialResults(bundle("add 5,000 as"))
@@ -152,6 +153,7 @@ class VoiceCaptureActivityTest {
         idle(5_000)
         assertThat(lastIntent()).isSameInstanceAs(paused)
         view(R.id.btnCaptureResume).performClick()
+        recognizer().triggerOnReadyForSpeech(Bundle())
         assertThat(lastIntent()).isNotSameInstanceAs(paused)
         assertThat(text(R.id.tvCaptureTitle)).isEqualTo(activity.getString(R.string.voice_capture_listening))
     }
@@ -181,6 +183,7 @@ class VoiceCaptureActivityTest {
         repeat(VoiceCaptureActivity.MAX_TRANSIENT_RETRIES) {
             recognizer().triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
             idle()
+            recognizer().triggerOnReadyForSpeech(Bundle())
             assertThat(text(R.id.tvCaptureTitle)).isEqualTo(activity.getString(R.string.voice_capture_listening))
         }
         recognizer().triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
@@ -226,6 +229,7 @@ class VoiceCaptureActivityTest {
         activity.onRequestPermissionsResult(request.requestCode, arrayOf(Manifest.permission.RECORD_AUDIO),
             intArrayOf(PackageManager.PERMISSION_GRANTED))
         assertThat(lastIntent().action).isEqualTo(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        recognizer().triggerOnReadyForSpeech(Bundle())
         assertThat(text(R.id.tvCaptureTitle)).isEqualTo(activity.getString(R.string.voice_capture_listening))
     }
 
@@ -247,7 +251,13 @@ class VoiceCaptureActivityTest {
         val chunk = "a".repeat(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH / 2)
         heard(chunk)
         heard(chunk + "bb")
-        assertThat(delivered()).containsExactly(chunk)
+        assertThat(activity.isFinishing).isFalse()
+        assertThat(text(R.id.tvCaptureStatus)).isEqualTo(activity.getString(R.string.voice_truncated))
+        view(R.id.btnCaptureDone).performClick()
+        val result = delivered()
+        assertThat(result).isNotNull()
+        assertThat(result!![0].length).isAtMost(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH)
+        assertThat(result[0]).startsWith(chunk)
     }
 
     @Test fun segmentsCombineIntoBoundedWholeRequestHypotheses() {
