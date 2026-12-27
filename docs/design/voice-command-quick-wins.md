@@ -57,11 +57,11 @@ Dates and times are claimed **before** amounts. Supported forms:
 - `today`, `yesterday`, `tomorrow`
 - `2 days ago`, `3 weeks ago`
 - weekdays, including `last Monday`
-- `25 December`, `December 25`, optional year
-- `25/12/2026`, `25-12-2026`, `2026-12-25`
-- `5 pm`, `5:30 pm`, `17:30`
+- `25 December`, `December 25`, optional four-digit year near the current year
+- `25/12/2026`, `25-12-2026`, `2026-12-25` (two-digit years only in these slash/dash forms)
+- `5 pm`, `5:30 pm`, `17:30`, and `5.30 pm`
 
-A successfully parsed date or time is written onto the expense `occurredAt` or odometer `readingAt` field. The review says the spoken date was applied. If a temporal word is heard but cannot be parsed, the old “date set to now” warning remains.
+A successfully parsed date or time is written onto the expense `occurredAt` or odometer `readingAt` field. Date and time combine even when the date is not today (`yesterday at 5 pm`). Decimal amounts such as `12.50` and `50.00` stay amounts. A following number after a month is a year only when it is a nearby four-digit year and is not immediately followed by a currency marker, so `on 10 May 50` keeps ₹50. The review says the spoken date was applied. If a temporal word is heard but cannot be parsed, the old “date set to now” warning remains. The odometer review shows the applied date and a date picker.
 
 `on 25 December` and `at 5 pm` therefore no longer compete with `500` as amounts.
 
@@ -101,7 +101,8 @@ Voice drafts use the currency from Settings. The review label, amount chips, sav
 
 - Conflicting amounts, cars, and categories appear as tappable chips.
 - `paid 500 for fuel sorry 600` prefills 600 and offers 500 as a chip.
-- Review screens have an editable transcript, **Re-parse**, and **Speak again**.
+- Review screens have an editable transcript, **Re-parse**, and **Speak again**. Re-parse and Speak again reset draft-derived date, truncation, queued odometer, and stale reading state. Copy transcript uses the current transcript. Speak again forwards the capture truncation flag.
+- Tapping one conflict chip rebuilds the chip row so sibling choices for that slot disappear.
 - Unsupported-command dialogs show what was heard and offer **Try again**.
 - The listening screen shows **Getting ready** until `onReadyForSpeech`, then **Listening**, with a short haptic cue.
 - Speech near the 1,024-character cap shows a warning. Speech over the cap keeps what fits, warns, and does not silently drop the fact of truncation.
@@ -119,7 +120,8 @@ Voice drafts use the currency from Settings. The review label, amount chips, sav
 
 ## Tests
 
-- `VoiceQuickWinsTest` covers the failing phrases above, date claiming, car matching, fuzzy chips, archived last-four, self-correction, negation, and configured currency.
+- `VoiceQuickWinsTest` covers the failing phrases above, date claiming, car matching, fuzzy chips, archived last-four, self-correction, negation, configured currency, decimal amounts, date+time combinations, year-versus-amount, article-scale remainders, paise conflicts, invalid meridiem times, euro/pound tokens, and `may 500`.
+- UI tests cover decimal prefill, re-parse date reset, conflict-chip clearing, the odometer date picker, and truncated-capture restore.
 - `VoiceGrammarTest` adds the new spoken amount forms.
 - Corpus and UI tests were updated only where they asserted the old broken behaviour (markerless Etios chips, ignored dates, always-INR drafts, silent overlong rejection, listening title before the recognizer is ready).
 - The near-miss `Etio`, the overlapping `Fuel for Etios` category, City safeguards, and the two-command case stay rejected.

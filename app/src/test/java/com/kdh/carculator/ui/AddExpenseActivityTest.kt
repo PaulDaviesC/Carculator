@@ -358,6 +358,29 @@ class AddExpenseActivityTest {
         assertThat(rows().single().currencyCode).isEqualTo("USD")
     }
 
+    @Test fun decimalAmountPrefillsAndReparseResetsSpokenDate() {
+        val controller = open("paid 12.50 for fuel yesterday")
+        val form = binding(controller)
+        fixture.await { form.btnSave.isEnabled }
+        assertThat(form.etAmountMinor.text.toString()).isEqualTo("12.50")
+        val yesterday = form.tvSelectedDate.text.toString()
+        form.etVoiceTranscript.setText("paid 20 for fuel")
+        form.btnVoiceReparse.performClick()
+        fixture.await { form.etAmountMinor.text.toString() == "20.00" }
+        assertThat(form.tvSelectedDate.text.toString()).isNotEqualTo(yesterday)
+        assertThat(rows()).isEmpty()
+    }
+
+    @Test fun tappingOneAmountConflictChipClearsTheOthers() {
+        val form = binding(open("add 5000 and 2000 for fuel"))
+        fixture.await { form.cgVoiceSuggestions.childCount >= 2 }
+        assertThat(form.etAmountMinor.text.toString()).isEmpty()
+        (form.cgVoiceSuggestions.getChildAt(0) as com.google.android.material.chip.Chip).performClick()
+        fixture.await { form.etAmountMinor.text.toString().isNotEmpty() }
+        assertThat(form.cgVoiceSuggestions.childCount).isEqualTo(0)
+        assertThat(rows()).isEmpty()
+    }
+
     @Test fun debugPanelIsOptInAndCopyMarksTheClipSensitive() {
         val form = binding(open())
         fixture.await { form.btnSave.isEnabled }

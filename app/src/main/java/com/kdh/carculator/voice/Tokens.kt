@@ -10,8 +10,8 @@ data class Token(val raw: String, val norm: String)
 object VoiceNormalizer {
     const val MAX_TRANSCRIPT_LENGTH = 1024
 
-    private val gluedPrefix = Regex("^(₹|\\$|rs\\.?|inr|usd)([0-9][0-9,]*(?:\\.[0-9]+)?k?)$")
-    private val gluedSuffix = Regex("^([0-9][0-9,]*(?:\\.[0-9]+)?)(₹|\\$|rs|inr|km|kms|l|ltr|litres?|liters?)$")
+    private val gluedPrefix = Regex("^(₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp)([0-9][0-9,]*(?:\\.[0-9]+)?k?)$")
+    private val gluedSuffix = Regex("^([0-9][0-9,]*(?:\\.[0-9]+)?)(₹|\\$|€|£|rs|inr|eur|gbp|km|kms|l|ltr|litres?|liters?)$")
     private val leadingDecimal = Regex("^\\.[0-9]{1,2}$")
     private const val EDGE_PUNCTUATION = ".,!?;:\"'()[]{}“”‘’…"
 

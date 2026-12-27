@@ -258,6 +258,20 @@ class VoiceCaptureActivityTest {
         assertThat(result).isNotNull()
         assertThat(result!![0].length).isAtMost(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH)
         assertThat(result[0]).startsWith(chunk)
+        assertThat(shadowOf(activity).resultIntent.getBooleanExtra(VoiceCaptureActivity.EXTRA_TRUNCATED, false)).isTrue()
+    }
+
+    @Test fun truncatedWarningSurvivesRecreation() {
+        open()
+        val chunk = "a".repeat(VoiceNormalizer.MAX_TRANSCRIPT_LENGTH / 2)
+        heard(chunk)
+        heard(chunk + "bb")
+        controller!!.recreate()
+        idle()
+        assertThat(text(R.id.tvCaptureStatus)).isEqualTo(activity.getString(R.string.voice_truncated))
+        view(R.id.btnCaptureDone).performClick()
+        delivered()
+        assertThat(shadowOf(activity).resultIntent.getBooleanExtra(VoiceCaptureActivity.EXTRA_TRUNCATED, false)).isTrue()
     }
 
     @Test fun segmentsCombineIntoBoundedWholeRequestHypotheses() {

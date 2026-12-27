@@ -18,10 +18,13 @@ class VoiceQuickWinsTest {
     private val fuel = ExpenseCategory("SYSTEM:FUEL", "Fuel", CategoryKind.SYSTEM, createdAtEpochMs = 1)
     private val insurance = ExpenseCategory("SYSTEM:INSURANCE", "Insurance", CategoryKind.SYSTEM, createdAtEpochMs = 1)
     private val service = ExpenseCategory("SYSTEM:SERVICE", "Service", CategoryKind.SYSTEM, createdAtEpochMs = 1)
+    private val cleaning = ExpenseCategory("SYSTEM:CLEANING", "Cleaning", CategoryKind.SYSTEM, createdAtEpochMs = 1)
+    private val tolls = ExpenseCategory("SYSTEM:TOLLS", "Tolls", CategoryKind.SYSTEM, createdAtEpochMs = 1)
+    private val parking = ExpenseCategory("parking", "Parking", CategoryKind.USER, createdAtEpochMs = 1)
     private val etios = Car("etios", "KA-01 AB 1234", "Etios", 1, null)
     private val city = Car("city", "KA 05 NC 9392", "City", 1, null)
     private val catalog = VoiceCatalog.of(
-        listOf(etios, city), listOf(fuel, insurance, service), DistanceUnit.KM, "INR", now, zone)
+        listOf(etios, city), listOf(fuel, insurance, service, cleaning, tolls, parking), DistanceUnit.KM, "INR", now, zone)
     private val oneCar = VoiceCatalog.of(listOf(etios), listOf(fuel, insurance), DistanceUnit.KM, "INR", now, zone)
 
     private fun interpret(text: String, cat: VoiceCatalog = catalog) =
@@ -139,5 +142,76 @@ class VoiceQuickWinsTest {
         assertThat(expense("paid 50 dollars for fuel", usd).amountMinor).isEqualTo(Slot.Resolved(5000L))
         assertThat(expense("paid 50 rupees for fuel", usd).amountMinor).isEqualTo(Slot.Unresolved)
         assertThat(expense("paid 50 dollars for fuel").amountMinor).isEqualTo(Slot.Unresolved)
+    }
+
+    @Test fun decimalAmountsAreNotClockTimes() {
+        assertThat(expense("paid 12.50 for fuel").amountMinor).isEqualTo(Slot.Resolved(1250L))
+        assertThat(expense("paid 50.00 for fuel").amountMinor).isEqualTo(Slot.Resolved(5000L))
+        assertThat(expense("paid 99.99 for fuel").amountMinor).isEqualTo(Slot.Resolved(9999L))
+        assertThat(interpret("paid 50.00 for fuel").notices).doesNotContain(Notice.DATE_SET_TO_NOW)
+        assertThat(expense("paid 500 for fuel at 5.30 pm").occurredAt)
+            .isEqualTo(Slot.Resolved(LocalDate.of(2026, 12, 27).atTime(17, 30).atZone(zone).toInstant().toEpochMilli()))
+    }
+
+    @Test fun dateAndTimeOnAnotherDayCombine() {
+        val yesterdayFive = LocalDate.of(2026, 12, 26).atTime(17, 0).atZone(zone).toInstant().toEpochMilli()
+        assertThat(expense("paid 500 for fuel yesterday at 5 pm").occurredAt).isEqualTo(Slot.Resolved(yesterdayFive))
+        val december = LocalDate.of(2026, 12, 25).atTime(15, 30).atZone(zone).toInstant().toEpochMilli()
+        assertThat(expense("paid 500 on 25 December at 3:30 pm").occurredAt).isEqualTo(Slot.Resolved(december))
+        assertThat(interpret("paid 500 for fuel yesterday at 5 pm").notices).contains(Notice.DATE_APPLIED)
+    }
+
+    @Test fun followingAmountsAreNotConsumedAsYears() {
+        assertThat(expense("parking on 10 May 50").amountMinor).isEqualTo(Slot.Resolved(5000L))
+        assertThat(expense("petrol on 5 January 2000").amountMinor).isEqualTo(Slot.Resolved(200000L))
+        val withYear = expense("paid 500 for fuel on 25 December 2026")
+        assertThat(withYear.amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(withYear.occurredAt).isEqualTo(
+            Slot.Resolved(LocalDate.of(2026, 12, 25).atTime(15, 0).atZone(zone).toInstant().toEpochMilli()))
+    }
+
+    @Test fun articleScaleRemaindersAndBareAAreSafe() {
+        assertThat(expense("paid a thousand 500 rupees for fuel").amountMinor).isEqualTo(Slot.Resolved(150000L))
+        assertThat(expense("paid a hundred and fifty rupees for fuel").amountMinor).isEqualTo(Slot.Resolved(15000L))
+        assertThat(expense("paid half a lakh 500 for insurance").amountMinor).isEqualTo(Slot.Resolved(5050000L))
+        assertThat(expense("paid 2 lakh 50 thousand for insurance").amountMinor).isEqualTo(Slot.Resolved(25000000L))
+        assertThat(expense("paid 500 a wash").amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(expense("toll 100 a trip").amountMinor).isEqualTo(Slot.Resolved(10000L))
+        assertThat(interpret("paid 500 a wash").analysis.amountIncomplete).isFalse()
+    }
+
+    @Test fun correctionsAndPaiseUseOnlyMoneyNumbers() {
+        val odo = interpret("odometer 45000 km sorry 45100 km")
+        assertThat(odo.analysis.money).isEqualTo(Slot.Unresolved)
+        assertThat((odo.commandFor(IntentId.ADD_ODOMETER_READING) as VoiceCommand.AddOdometerReading).distance)
+            .isInstanceOf(Slot.Conflict::class.java)
+
+        val mixed = interpret("filled 40 litres sorry 500 rupees for fuel")
+        assertThat(mixed.analysis.correctedFrom).isNull()
+        assertThat(expense("filled 40 litres sorry 500 rupees for fuel").amountMinor).isEqualTo(Slot.Resolved(50000L))
+
+        assertThat(expense("paid 1000 and 500 rupees 50 paise").amountMinor)
+            .isInstanceOf(Slot.Conflict::class.java)
+        assertThat(expense("paid 500.50 rupees 50 paise for fuel").amountMinor)
+            .isEqualTo(Slot.Resolved(50050L))
+    }
+
+    @Test fun invalidMeridiemTimesAreRejected() {
+        assertThat(expense("paid 500 for fuel at 13 am").occurredAt).isEqualTo(Slot.Unresolved)
+        assertThat(expense("paid 500 for fuel at 0 pm").occurredAt).isEqualTo(Slot.Unresolved)
+        assertThat(expense("paid 500 for fuel at 13 am").amountMinor).isEqualTo(Slot.Resolved(50000L))
+    }
+
+    @Test fun euroAndPoundTokensSplitAndMayDoesNotEatAmounts() {
+        assertThat(VoiceNormalizer.tokenize("paid €50 for fuel").map { it.norm })
+            .containsExactly("paid", "€", "50", "for", "fuel").inOrder()
+        assertThat(VoiceNormalizer.tokenize("paid £30 for fuel").map { it.norm })
+            .containsExactly("paid", "£", "30", "for", "fuel").inOrder()
+        val eur = catalog.copy(currencyCode = "EUR")
+        assertThat(expense("paid €50 for fuel", eur).amountMinor).isEqualTo(Slot.Resolved(5000L))
+        val gbp = catalog.copy(currencyCode = "GBP")
+        assertThat(expense("paid £30 for fuel", gbp).amountMinor).isEqualTo(Slot.Resolved(3000L))
+        assertThat(expense("paid 500 for fuel in may").amountMinor).isEqualTo(Slot.Resolved(50000L))
+        assertThat(expense("may 500 fuel").amountMinor).isEqualTo(Slot.Resolved(50000L))
     }
 }

@@ -65,6 +65,7 @@ internal class VoiceExpenseEditor(
     private var completed = false
     private var currency = state?.getString("currency") ?: "INR"
     private var lastCatalog: VoiceCatalog? = null
+    private var lastCommand: VoiceCommand.AddExpense? = null
     private var truncatedWarning = state?.getBoolean("truncated") ?: truncated
 
     init {
@@ -106,15 +107,16 @@ internal class VoiceExpenseEditor(
         }
         binding.btnVoiceReparse.setOnClickListener { reparseFromEditor() }
         binding.btnVoiceSpeakAgain.setOnClickListener { activity.speakAgainFromReview() }
-        VoiceReviewUi.bindDebug(activity, binding.voiceDebug, transcript) { interpretation?.trace() }
+        VoiceReviewUi.bindDebug(activity, binding.voiceDebug, { transcript }) { interpretation?.trace() }
         binding.btnSave.setOnClickListener { save() }
         binding.btnVoiceRetry.setOnClickListener { loadDraft() }
         updateSave()
         loadDraft()
     }
 
-    fun onSpokenAgain(results: List<String>) {
+    fun onSpokenAgain(results: List<String>, truncated: Boolean = false) {
         val bounded = VoiceReviewUi.hypotheses(results, results.firstOrNull()) ?: return
+        truncatedWarning = truncated
         applyTranscript(bounded)
     }
 
@@ -124,6 +126,7 @@ internal class VoiceExpenseEditor(
             binding.tvVoiceStatus.setText(R.string.voice_no_result)
             return
         }
+        truncatedWarning = false
         applyTranscript(listOf(text))
     }
 
@@ -132,6 +135,9 @@ internal class VoiceExpenseEditor(
         binding.etVoiceTranscript.setText(next[0])
         initialized = false
         usedChips.clear()
+        occurredAt = System.currentTimeMillis()
+        pendingOdometer = false
+        showDate()
         lastCatalog?.let { bindCatalog(it) }
     }
 
@@ -173,6 +179,7 @@ internal class VoiceExpenseEditor(
         val result = VoiceInterpreter.interpret(hypotheses, catalog)
         interpretation = result
         val command = result.commandFor(IntentId.ADD_EXPENSE) as VoiceCommand.AddExpense?
+        lastCommand = command
         if (!initialized) {
             carId = (command?.car as? Slot.Resolved)?.value
             categoryId = (command?.category as? Slot.Resolved)?.value
@@ -218,6 +225,7 @@ internal class VoiceExpenseEditor(
                     usedChips += "car"
                     carId = car.id
                     binding.spVoiceCar.setSelection(cars.indexOf(car) + 1)
+                    showChips(lastCommand)
                     updateSave()
                 }
             }
@@ -236,6 +244,7 @@ internal class VoiceExpenseEditor(
                     activity.getString(R.string.voice_chip_amount, currency, amount)) {
                     usedChips += "amount"
                     binding.etAmountMinor.setText(amount)
+                    showChips(lastCommand)
                 }
             }
         } else if (interpretation?.analysis?.correctedFrom != null && "amount-original" !in usedChips) {
@@ -243,9 +252,10 @@ internal class VoiceExpenseEditor(
             val amount = BigDecimal.valueOf(original, 2).toPlainString()
             VoiceReviewUi.addChip(binding.cgVoiceSuggestions,
                 activity.getString(R.string.voice_chip_amount, currency, amount)) {
-                usedChips += "amount-original"
-                binding.etAmountMinor.setText(amount)
-            }
+                    usedChips += "amount-original"
+                    binding.etAmountMinor.setText(amount)
+                    showChips(lastCommand)
+                }
         }
         val categorySlot = command?.category
         val categoryIds = when (categorySlot) {
@@ -261,6 +271,7 @@ internal class VoiceExpenseEditor(
                     usedChips += "category"
                     categoryId = category.id
                     binding.spCategory.setSelection(categories.indexOf(category) + 1)
+                    showChips(lastCommand)
                     updateSave()
                 }
             }

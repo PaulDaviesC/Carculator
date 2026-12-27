@@ -26,7 +26,9 @@ class VoiceGrammarTest {
             "2 lakhs" to 20000000L, "₹5k" to 500000L, "two thousand and fifty" to 205000L,
             "2 thousand 500" to 250000L, "one point five thousand" to 150000L,
             "two and a half thousand" to 250000L, "5 k" to 500000L, "1 lac" to 10000000L,
-            "a thousand" to 100000L, "half a lakh" to 5000000L, ".5" to 50L).forEach { (input, expected) ->
+            "a thousand" to 100000L, "half a lakh" to 5000000L, ".5" to 50L,
+            "a thousand 500" to 150000L, "a hundred and fifty" to 15000L,
+            "half a lakh 500" to 5050000L, "2 lakh 50 thousand" to 25000000L).forEach { (input, expected) ->
             assertWithMessage(input).that(VoiceMoney.parsePhrase(input)).isEqualTo(expected)
         }
     }

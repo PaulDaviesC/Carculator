@@ -66,6 +66,10 @@ object NumberGrammar {
     fun unfinishedAfter(tokens: List<String?>, index: Int): Boolean {
         val token = tokens.getOrNull(index) ?: return false
         if (token == "and") return false
+        if (token == "a") {
+            val next = tokens.getOrNull(index + 1)
+            return next in scaleWords || next == "half" || next in digitScales
+        }
         if (token in phraseWords || token in scaleWords) return true
         if (parseSpokenDecimal(token) != null) return true
         return false
@@ -131,14 +135,14 @@ object NumberGrammar {
         val token = tokens.getOrNull(index) ?: return null
         if (token == "a") {
             val scale = scaleValue(tokens.getOrNull(index + 1)) ?: return null
-            return continueAfterQuantity(tokens, index, BigDecimal.valueOf(scale), 2, null)
+            return scaledWithRemainder(tokens, index, BigDecimal.valueOf(scale), 2)
         }
         if (token == "half") {
             var i = index + 1
             if (tokens.getOrNull(i) == "a") i++
             val scale = scaleValue(tokens.getOrNull(i)) ?: return null
             val value = BigDecimal.valueOf(scale).divide(BigDecimal.valueOf(2))
-            return continueAfterQuantity(tokens, index, value, i - index + 1, null)
+            return scaledWithRemainder(tokens, index, value, i - index + 1)
         }
         // "two and a half thousand"
         if (token in wordStarts || parseSpokenDecimal(token) != null) {
@@ -155,9 +159,15 @@ object NumberGrammar {
             val scale = scaleValue(tokens.getOrNull(i)) ?: return null
             i++
             val value = whole.add(BigDecimal("0.5")).multiply(BigDecimal.valueOf(scale))
-            return continueAfterQuantity(tokens, index, value, i - index, null)
+            return scaledWithRemainder(tokens, index, value, i - index)
         }
         return null
+    }
+
+    private fun scaledWithRemainder(tokens: List<String?>, index: Int, value: BigDecimal, length: Int): NumberMatch {
+        val rest = remainderAfterScale(tokens, index + length, value)
+        return if (rest != null) NumberMatch(value.add(rest.value), length + rest.length, null)
+        else NumberMatch(value, length, null)
     }
 
     /**
@@ -201,9 +211,15 @@ object NumberGrammar {
         }
         val token = tokens.getOrNull(i) ?: return null
         parseSpokenDecimal(token)?.let { digits ->
+            val nextScale = tokens.getOrNull(i + 1)?.let { scaleValue(it) }
+            if (nextScale != null) {
+                val remainder = digits.multiply(BigDecimal.valueOf(nextScale))
+                if (remainder > BigDecimal.ZERO && remainder < scaled) {
+                    return NumberMatch(remainder, skippedAnd + 2, null)
+                }
+                return null
+            }
             if (digits > BigDecimal.ZERO && digits < scaled) {
-                // `2 thousand 500` — do not also swallow a following scale (`2 thousand 500 thousand`).
-                if (tokens.getOrNull(i + 1)?.let { it in scaleWords || it in digitScales } == true) return null
                 return NumberMatch(digits, skippedAnd + 1, null)
             }
         }

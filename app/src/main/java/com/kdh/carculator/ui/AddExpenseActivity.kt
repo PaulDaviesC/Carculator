@@ -39,7 +39,8 @@ class AddExpenseActivity : BaseDrawerActivity() {
     private val speakAgain = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
-            voiceEditor?.onSpokenAgain(heard)
+            val truncated = result.data?.getBooleanExtra(VoiceCaptureActivity.EXTRA_TRUNCATED, false) == true
+            voiceEditor?.onSpokenAgain(heard, truncated)
         }
     }
 

@@ -68,7 +68,7 @@ internal object VoiceReviewUi {
      * Debug builds only: an opt-in interpretation panel and a Copy transcript button that marks the clip
      * sensitive (hidden below API 33, where that flag does not exist). Nothing here is logged.
      */
-    fun bindDebug(activity: Activity, panel: VoiceDebugPanelBinding, transcript: String, trace: () -> String?) {
+    fun bindDebug(activity: Activity, panel: VoiceDebugPanelBinding, transcript: () -> String, trace: () -> String?) {
         if (!activity.resources.getBoolean(R.bool.voice_debug_tools)) {
             panel.root.visibility = View.GONE
             return
@@ -82,7 +82,7 @@ internal object VoiceReviewUi {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             panel.btnCopyTranscript.visibility = View.VISIBLE
             panel.btnCopyTranscript.setOnClickListener {
-                val clip = ClipData.newPlainText(activity.getString(R.string.voice_copy_transcript), transcript)
+                val clip = ClipData.newPlainText(activity.getString(R.string.voice_copy_transcript), transcript())
                 clip.description.extras = PersistableBundle().apply {
                     putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
                 }

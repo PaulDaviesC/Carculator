@@ -94,6 +94,28 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
             android:textColor="?attr/colorOnSurfaceVariant"/>
+        <LinearLayout
+            android:id="@+id/voiceDateRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+            <TextView
+                android:id="@+id/tvSelectedDate"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAppearance="@style/TextAppearance.KDH.BodyMedium"
+                android:textColor="?attr/colorOnSurface"/>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickDate"
+                style="@style/Widget.KDH.Button.Outlined"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Pick date"/>
+        </LinearLayout>
     </LinearLayout>
 
     <com.google.android.material.textfield.TextInputLayout

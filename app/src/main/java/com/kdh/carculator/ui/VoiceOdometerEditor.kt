@@ -1,5 +1,6 @@
 package com.kdh.carculator.ui
 
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
  * Voice mode of [AddOdometerActivity] (PRD v2, odometer reading intent): a one-time prefill from
@@ -73,6 +75,7 @@ internal class VoiceOdometerEditor(
     private var saving = false
     private var completed = false
     private var lastCatalog: VoiceCatalog? = null
+    private var lastCommand: VoiceCommand.AddOdometerReading? = null
     private var truncatedWarning = state?.getBoolean("truncated") ?: truncated
 
     init {
@@ -104,18 +107,32 @@ internal class VoiceOdometerEditor(
             }
         }
         binding.cbConfirmImplausible.setOnCheckedChangeListener { _, _ -> updateSave() }
+        showDate()
+        binding.btnPickDate.setOnClickListener {
+            val date = Calendar.getInstance().apply { timeInMillis = readingAt }
+            DatePickerDialog(activity, { _, year, month, day ->
+                date.set(year, month, day, date.get(Calendar.HOUR_OF_DAY), date.get(Calendar.MINUTE), 0)
+                date.set(Calendar.MILLISECOND, 0)
+                readingAt = date.timeInMillis
+                showDate()
+                resetConfirmation()
+                showReading()
+                updateSave()
+            }, date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH)).show()
+        }
         binding.btnCancel.setOnClickListener { activity.finish() }
         binding.btnSave.setOnClickListener { save() }
         binding.btnVoiceRetry.setOnClickListener { loadDraft() }
         binding.btnVoiceReparse.setOnClickListener { reparseFromEditor() }
         binding.btnVoiceSpeakAgain.setOnClickListener { activity.speakAgainFromReview() }
-        VoiceReviewUi.bindDebug(activity, binding.voiceDebug, transcript) { interpretation?.trace() }
+        VoiceReviewUi.bindDebug(activity, binding.voiceDebug, { transcript }) { interpretation?.trace() }
         updateSave()
         loadDraft()
     }
 
-    fun onSpokenAgain(results: List<String>) {
+    fun onSpokenAgain(results: List<String>, truncated: Boolean = false) {
         val bounded = VoiceReviewUi.hypotheses(results, results.firstOrNull()) ?: return
+        truncatedWarning = truncated
         applyTranscript(bounded)
     }
 
@@ -125,6 +142,7 @@ internal class VoiceOdometerEditor(
             binding.tvVoiceStatus.setText(R.string.voice_no_result)
             return
         }
+        truncatedWarning = false
         applyTranscript(listOf(text))
     }
 
@@ -133,6 +151,10 @@ internal class VoiceOdometerEditor(
         binding.etVoiceTranscript.setText(next[0])
         initialized = false
         usedChips.clear()
+        readingAt = System.currentTimeMillis()
+        spoken = null
+        binding.etReading.setText("")
+        showDate()
         lastCatalog?.let { bindCatalog(it) }
     }
 
@@ -170,14 +192,18 @@ internal class VoiceOdometerEditor(
         val result = VoiceInterpreter.interpret(hypotheses, catalog)
         interpretation = result
         val command = result.commandFor(IntentId.ADD_ODOMETER_READING) as VoiceCommand.AddOdometerReading?
+        lastCommand = command
         spoken = (command?.distance as? Slot.Resolved)?.value
         if (!initialized) {
             carId = (command?.car as? Slot.Resolved)?.value
-            spoken?.let {
-                unit = it.unit
-                binding.etReading.setText(it.value.toPlainString())
+            if (spoken != null) {
+                unit = spoken!!.unit
+                binding.etReading.setText(spoken!!.value.toPlainString())
+            } else {
+                binding.etReading.setText("")
             }
-            (command?.occurredAt as? Slot.Resolved)?.value?.let { readingAt = it }
+            readingAt = (command?.occurredAt as? Slot.Resolved)?.value ?: readingAt
+            showDate()
             initialized = true
         }
         if (cars.none { it.id == carId }) carId = null
@@ -238,6 +264,7 @@ internal class VoiceOdometerEditor(
                     activity.getString(R.string.voice_chip_car, VoiceReviewUi.carLabel(activity, car))) {
                     usedChips += "car"
                     binding.spVoiceCar.setSelection(cars.indexOf(car) + 1)
+                    showChips(lastCommand)
                 }
             }
         }
@@ -254,6 +281,7 @@ internal class VoiceOdometerEditor(
                     unit = distance.unit
                     binding.spVoiceUnit.setSelection(units.indexOf(distance.unit))
                     binding.etReading.setText(distance.value.toPlainString())
+                    showChips(lastCommand)
                 }
             }
         }
@@ -331,7 +359,7 @@ internal class VoiceOdometerEditor(
     private fun updateSave() {
         val editable = loaded && !saving && !completed
         listOf(binding.etReading, binding.spVoiceCar, binding.spVoiceUnit, binding.cbConfirmImplausible,
-            binding.etVoiceTranscript, binding.btnVoiceReparse, binding.btnVoiceSpeakAgain)
+            binding.etVoiceTranscript, binding.btnVoiceReparse, binding.btnVoiceSpeakAgain, binding.btnPickDate)
             .forEach { it.isEnabled = editable }
         val meters = meters()
         binding.btnSave.isEnabled = editable && meters != null && carId != null && highestFor == carId &&
@@ -353,6 +381,10 @@ internal class VoiceOdometerEditor(
         override fun onNothingSelected(parent: AdapterView<*>?) = Unit
     }
 
+    private fun showDate() {
+        binding.tvSelectedDate.text = Formatters.formatDateTime(readingAt)
+    }
+
     fun saveState() = Bundle().apply {
         putBoolean("initialized", initialized)
         putString("carId", carId)
@@ -370,7 +402,8 @@ internal class VoiceOdometerEditor(
         if (!binding.btnSave.isEnabled) return
         val meters = meters() ?: return
         val selectedCar = carId ?: return
-        val log = OdometerLog(draftId, selectedCar, meters, readingAt, "VOICE", null, readingAt)
+        val createdAt = System.currentTimeMillis()
+        val log = OdometerLog(draftId, selectedCar, meters, readingAt, "VOICE", null, createdAt)
         val confirmed = (verdict as? OdometerPlausibility.Verdict.NeedsConfirmation)?.reasons
             ?.takeIf { binding.cbConfirmImplausible.isChecked }.orEmpty()
         saving = true

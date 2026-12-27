@@ -83,7 +83,8 @@ object Tagger {
         var bareYear = false
         val markedStarts = mutableSetOf<Int>()
         val markers = Lexicon.currencyMarkers(catalog.currencyCode)
-        val otherMoneyIndexes = mutableListOf<Int>()
+        val moneySpans = mutableListOf<NumberSpan>()
+        var paiseSpan: NumberSpan? = null
         for (number in numbers) {
             val after = number.last + 1
             val value = number.match.value
@@ -99,9 +100,11 @@ object Tagger {
                 }
                 free(after) in Lexicon.volumeUnits ->
                     claim(number.first, after, TagKind.VOLUME, value.toPlainString())
-                free(after) in Lexicon.paiseWords || (free(number.first - 1) in markers && free(after) in Lexicon.paiseWords) ->
+                free(after) in Lexicon.paiseWords || (free(number.first - 1) in markers && free(after) in Lexicon.paiseWords) -> {
+                    paiseSpan = number
                     claim(number.first, if (free(after) in Lexicon.paiseWords) after else number.last,
                         TagKind.NUMBER, "paise ${value.toPlainString()}")
+                }
                 free(number.first - 1)?.let { Lexicon.isForeignCurrency(it, catalog.currencyCode) } == true ||
                     free(after)?.let { Lexicon.isForeignCurrency(it, catalog.currencyCode) } == true ->
                     claim(number.first, number.last, TagKind.NUMBER, "other currency")
@@ -109,6 +112,7 @@ object Tagger {
                     val before = free(number.first - 1) in markers
                     val following = free(after) in markers
                     marked += value to (before && following)
+                    moneySpans += number
                     markedStarts += if (before) number.first - 1 else number.first
                     claim(if (before) number.first - 1 else number.first, if (following) after else number.last,
                         TagKind.MONEY, "${catalog.currencyCode} ${value.toPlainString()}")
@@ -119,7 +123,7 @@ object Tagger {
                     claim(number.first, number.last, TagKind.NUMBER, "registration last 4")
                 else -> {
                     bare += value
-                    otherMoneyIndexes += number.first
+                    moneySpans += number
                     val year = free(number.first - 1) in Lexicon.yearIntroducers &&
                         number.match.plainDigits?.let { yearDigits.matches(it) } == true
                     if (year) bareYear = true
@@ -130,11 +134,14 @@ object Tagger {
         }
 
         // Rupees + paise: "500 rupees 50 paise" → 500.50
-        val paise = combinePaise(norms, numbers, catalog.currencyCode)
+        val paise = combinePaise(moneySpans, paiseSpan, catalog.currencyCode)
+        var paiseConflict = false
         if (paise != null) {
             marked.clear()
             marked += paise to false
             bare.clear()
+        } else if (paiseSpan != null && moneySpans.size > 1) {
+            paiseConflict = true
         }
 
         val unitPrice = norms.indices.any { i ->
@@ -148,13 +155,17 @@ object Tagger {
         norms.indices.filter { i -> free(i)?.let { Lexicon.isForeignCurrency(it, catalog.currencyCode) } == true }
             .forEach { claim(it, it, TagKind.CURRENCY_OTHER, norms[it]) }
 
-        val correction = selfCorrection(norms, numbers, markers)
+        val correction = selfCorrection(norms, moneySpans)
         var money: Slot<Long>
         var moneyIsBare: Boolean
         var correctedFrom: Long? = null
         when {
             incompleteNumber || unitPrice -> { money = Slot.Unresolved; moneyIsBare = false }
             otherCurrency -> { money = Slot.Unresolved; moneyIsBare = false }
+            paiseConflict -> {
+                money = Slot.Conflict(moneySpans.mapNotNull { VoiceMoney.toMinor(it.match.value) }.distinct())
+                moneyIsBare = false
+            }
             correction != null -> {
                 money = Slot.Resolved(correction.second)
                 moneyIsBare = false
@@ -253,23 +264,22 @@ object Tagger {
     private fun hasOtherAmount(numbers: List<NumberSpan>, current: NumberSpan, carEnds: Set<Int>): Boolean =
         numbers.any { it !== current && (it.first - 1) !in carEnds }
 
-    private fun combinePaise(norms: List<String>, numbers: List<NumberSpan>, currency: String): BigDecimal? {
-        if (currency.uppercase() != "INR") return null
-        val paiseIndex = norms.indices.firstOrNull { norms[it] in Lexicon.paiseWords } ?: return null
-        val paiseNumber = numbers.lastOrNull { it.last == paiseIndex - 1 } ?: return null
-        val rupeeNumber = numbers.lastOrNull { it.last < paiseNumber.first } ?: return null
-        val rupees = rupeeNumber.match.value
-        val paise = paiseNumber.match.value
+    private fun combinePaise(moneySpans: List<NumberSpan>, paiseSpan: NumberSpan?, currency: String): BigDecimal? {
+        if (currency.uppercase() != "INR" || paiseSpan == null) return null
+        if (moneySpans.size != 1) return null
+        val rupees = moneySpans[0].match.value
+        val paise = paiseSpan.match.value
+        if (rupees.stripTrailingZeros().scale() > 0) return null
         if (paise < BigDecimal.ZERO || paise >= BigDecimal(100) || paise.stripTrailingZeros().scale() > 0) return null
         return rupees.add(paise.movePointLeft(2))
     }
 
     /** "paid 500 for fuel sorry 600" → prefer 600, keep 500 as a chip. */
-    private fun selfCorrection(norms: List<String>, numbers: List<NumberSpan>, markers: Set<String>): Pair<Long, Long>? {
-        if (numbers.size < 2) return null
+    private fun selfCorrection(norms: List<String>, moneySpans: List<NumberSpan>): Pair<Long, Long>? {
+        if (moneySpans.size < 2) return null
         val cue = norms.indices.firstOrNull { norms[it] in Lexicon.correctionWords } ?: return null
-        val before = numbers.lastOrNull { it.last < cue } ?: return null
-        val after = numbers.firstOrNull { it.first > cue } ?: return null
+        val before = moneySpans.lastOrNull { it.last < cue } ?: return null
+        val after = moneySpans.firstOrNull { it.first > cue } ?: return null
         val first = VoiceMoney.toMinor(before.match.value) ?: return null
         val second = VoiceMoney.toMinor(after.match.value) ?: return null
         if (first == second) return null
@@ -302,7 +312,7 @@ object Tagger {
             }
             if (word == "how" && free(i + 1) == "much") return UnsupportedReason.EDIT_OR_QUERY
             if (word == "what" && free(i + 1) in setOf("is", "was")) return UnsupportedReason.EDIT_OR_QUERY
-            if (word in setOf("what's", "what's", "whats")) return UnsupportedReason.EDIT_OR_QUERY
+            if (word in setOf("what's", "whats")) return UnsupportedReason.EDIT_OR_QUERY
         }
         for (phrase in Lexicon.negationPhrases) {
             for (i in 0..norms.size - phrase.size) {
@@ -387,18 +397,8 @@ object Tagger {
                                   entities: EntityMatcher.Result, markedMoneyStarts: Set<Int>,
                                   catalog: VoiceCatalog, start: Int): Boolean {
         val name = catalog.cars.firstOrNull { it.id in car.ids }?.name.orEmpty()
-        val risky = isRiskyName(name)
-        if (!risky) {
-            // Distinctive names resolve in leading position, after in/on/for, or before a category/amount/date.
-            if (car.first == start || car.first == 0) return true
-            if (introducedByMarker(norms, car.first)) return true
-            val next = norms.getOrNull(car.last + 1)
-            if (next == null || next in Lexicon.closedSet || (car.last + 1) in markedMoneyStarts) return true
-            if (entities.categories.any { it.first == car.last + 1 }) return true
-            if (NumberGrammar.matchAt(norms, car.last + 1) != null) return true
-            // Distinctive names are unambiguous even with a trailing modifier such as "with UPI".
-            return true
-        }
+        // Distinctive names resolve wherever they appear; common-word names keep the marker rule.
+        if (!isRiskyName(name)) return true
         return markerQualified(norms, car, entities, markedMoneyStarts)
     }
 

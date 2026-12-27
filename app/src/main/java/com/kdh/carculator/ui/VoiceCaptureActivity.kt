@@ -100,9 +100,8 @@ class VoiceCaptureActivity : AppCompatActivity() {
             val final = addSegment(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))
             val segment = if (final == Segment.EMPTY) commitPartial() else final.also { partial = null }
             when {
-                segment == Segment.TOO_LONG -> {
-                    pause(R.string.voice_truncated)
-                }
+                segment == Segment.TOO_LONG && state == State.FINISHING -> deliver()
+                segment == Segment.TOO_LONG -> pause(R.string.voice_truncated)
                 state == State.FINISHING -> deliver()
                 state == State.LISTENING -> continueAfter(heard = segment == Segment.ADDED)
                 else -> render()
@@ -131,12 +130,14 @@ class VoiceCaptureActivity : AppCompatActivity() {
                 savedInstanceState.getStringArrayList(KEY_SEGMENT + i)?.let { segments.add(it) }
             }
             requestingMicrophone = savedInstanceState.getBoolean(KEY_REQUESTING)
+            truncated = savedInstanceState.getBoolean(KEY_TRUNCATED)
+            nearLimit = transcript().length >= NEAR_LIMIT
         }
         when {
             // The permission answer is delivered again to this instance.
             requestingMicrophone -> state = State.WAITING_FOR_PERMISSION
             // Never start recording again by itself after recreation.
-            savedInstanceState != null -> pause(R.string.voice_capture_paused)
+            savedInstanceState != null -> pause(if (truncated) R.string.voice_truncated else R.string.voice_capture_paused)
             hasMicrophone() -> startSession()
             else -> {
                 state = State.WAITING_FOR_PERMISSION
@@ -169,6 +170,7 @@ class VoiceCaptureActivity : AppCompatActivity() {
         outState.putInt(KEY_SEGMENTS, segments.size)
         segments.forEachIndexed { i, hypotheses -> outState.putStringArrayList(KEY_SEGMENT + i, hypotheses) }
         outState.putBoolean(KEY_REQUESTING, requestingMicrophone)
+        outState.putBoolean(KEY_TRUNCATED, truncated)
         super.onSaveInstanceState(outState)
     }
 
@@ -223,7 +225,7 @@ class VoiceCaptureActivity : AppCompatActivity() {
     private fun onRecognizerError(error: Int) {
         val unfinished = commitPartial()
         if (unfinished == Segment.TOO_LONG) {
-            pause(R.string.voice_truncated)
+            if (state == State.FINISHING) deliver() else pause(R.string.voice_truncated)
             return
         }
         if (state == State.FINISHING) {
@@ -392,6 +394,7 @@ class VoiceCaptureActivity : AppCompatActivity() {
         private const val KEY_SEGMENTS = "segments"
         private const val KEY_SEGMENT = "segment_"
         private const val KEY_REQUESTING = "requestingMicrophone"
+        private const val KEY_TRUNCATED = "truncated"
 
         /**
          * Joins segments into whole-request hypotheses: the first uses each segment's best result;
